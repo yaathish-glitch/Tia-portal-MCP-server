@@ -24,6 +24,98 @@ public static class HmiScreenWriter
         ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
     };
 
+    /// <summary>
+    /// Resolves screen item types from the Openness assemblies. Element widgets such as HmiIOField
+    /// can live in a separate Siemens assembly that is not loaded until first use, so searching
+    /// only the current AppDomain assembly list can incorrectly report a supported item as absent.
+    /// </summary>
+    private static Type ResolveScreenItemType(string itemType, string fullName)
+    {
+        var candidateNames = itemType == "ioField"
+            ? new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiIOField" }
+            : new[] { fullName };
+
+        Type? FindLoadedType()
+        {
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            foreach (var candidate in candidateNames)
+            {
+                var found = assemblies.Select(assembly => assembly.GetType(candidate, false))
+                    .FirstOrDefault(type => type is not null);
+                if (found is not null)
+                    return found;
+            }
+            return null;
+        }
+
+        var resolved = FindLoadedType();
+        if (resolved is not null)
+            return resolved;
+
+        var directories = new[]
+            {
+                Path.GetDirectoryName(typeof(HmiScreen).Assembly.Location),
+                Path.GetDirectoryName(typeof(HmiSoftware).Assembly.Location),
+                AppDomain.CurrentDomain.BaseDirectory
+            }
+            .Where(directory => !string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var directory in directories)
+        {
+            // Load the Unified Openness assemblies lazily. In particular, the widget assembly
+            // may not be loaded merely because HmiScreen/HmiSoftware types have been used.
+            IEnumerable<string> candidates;
+            try
+            {
+                candidates = Directory.EnumerateFiles(directory!, "Siemens.Engineering*.dll")
+                    .Where(file =>
+                    {
+                        var name = Path.GetFileName(file);
+                        return name.Contains("Hmi", StringComparison.OrdinalIgnoreCase)
+                            || name.Contains("Unified", StringComparison.OrdinalIgnoreCase)
+                            || name.Contains("WinCC", StringComparison.OrdinalIgnoreCase);
+                    })
+                    .ToArray();
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var assemblyPath in candidates)
+            {
+                try
+                {
+                    Assembly.LoadFrom(assemblyPath);
+                }
+                catch (Exception exception) when (exception is FileLoadException
+                    or FileNotFoundException or BadImageFormatException)
+                {
+                    // A version-specific or native-adjacent Siemens assembly may not be loadable
+                    // in this worker. Continue searching; the final diagnostic reports the miss.
+                }
+
+                resolved = FindLoadedType();
+                if (resolved is not null)
+                    return resolved;
+            }
+        }
+
+        var searched = string.Join("; ", directories);
+        var loaded = string.Join(", ", AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(assembly => assembly.GetName().Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"TIA Portal does not expose screen item type '{itemType}'. Tried: {string.Join(", ", candidateNames)}. " +
+            $"Searched Openness assembly directories: {searched}. Loaded Siemens assemblies: {loaded}.");
+    }
+
     public static HmiWriteOutcomeInfo CreateScreen(HmiSoftware software, HmiWriteRequestInfo write)
     {
         var outcome = HmiWriteExecutionScope.StartOutcome(write.ScreenName!);
@@ -54,9 +146,7 @@ public static class HmiScreenWriter
             var screen = (HmiScreen)matches[0].Item;
             HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
             var fullName = ItemTypes[write.ItemType!];
-            var type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t is not null)
-                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    $"TIA Portal does not expose screen item type '{write.ItemType}' in the loaded Openness assemblies.");
+            var type = ResolveScreenItemType(write.ItemType!, fullName);
             HmiScreenItemBase? item = null;
             Set(outcome, "Create", () => item = CreateItemNative(screen.ScreenItems, type, write.ItemName!));
             Set(outcome, "Left", () => ((IEngineeringObject)item!).SetAttribute("Left", write.Left!.Value));
