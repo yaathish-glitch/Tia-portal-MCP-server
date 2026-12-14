@@ -300,7 +300,7 @@ public static class HmiScreenWriter
             }
 
             var accessMode = info.GetType().GetProperty("AccessMode")?.GetValue(info)?.ToString() ?? "Unknown";
-            if (!accessMode.Contains("Write", StringComparison.OrdinalIgnoreCase))
+            if (accessMode.IndexOf("Write", StringComparison.OrdinalIgnoreCase) < 0)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     $"I/O-field property '{requested}' exists but is not writable through Openness (AccessMode={accessMode}).");
 
