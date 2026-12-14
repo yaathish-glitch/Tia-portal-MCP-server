@@ -261,7 +261,7 @@ public class HmiWriteCatalogTests
     [InlineData("Visible", true)]
     [InlineData("Enabled", true)]
     [InlineData("BackColor", false)]
-    public void IoFieldTagProperties_SeparateProcessValueFromExplicitDynamizations(string? property, bool valid)
+    public void IoFieldTagProperties_AcceptProcessValueAndExplicitDynamizations(string? property, bool valid)
     {
         var create = new HmiWriteOperationRequest
         {
