@@ -191,7 +191,7 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{entry.Script}\\n}}");
+            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{entry.Script}\n}}");
         }
     }
 
