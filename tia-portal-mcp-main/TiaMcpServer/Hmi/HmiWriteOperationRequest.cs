@@ -26,6 +26,7 @@ public sealed class HmiWriteOperationRequest : IOperationBatchItem
     public string? TagName { get; set; }
     public string? ButtonAction { get; set; }
     public List<HmiButtonEventInfo>? ButtonEvents { get; set; }
+    public List<HmiIoFieldPropertyChangeInfo>? IoFieldProperties { get; set; }
     public string? NewName { get; set; }
     public string? Connection { get; set; }
     public string? PlcTag { get; set; }
