@@ -260,8 +260,8 @@ public class HmiWriteCatalogTests
     {
         var handlers = new List<HmiButtonEventInfo>
         {
-            new() { Event = "Tapped", Script = "Tags(\\"Motor_Start\\").Write(true);" },
-            new() { Event = "Released", Script = "Tags(\\"Motor_Start\\").Write(false);" },
+            new() { Event = "Tapped", Script = "return true;" },
+            new() { Event = "Released", Script = "return false;" },
         };
         var create = new HmiWriteOperationRequest
         {
@@ -291,10 +291,10 @@ public class HmiWriteCatalogTests
         {
             OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Start",
             ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Start",
-            ButtonEvents = [new() { Event = "Tapped", Script = "Tags(\\"X\\").Write(true);" }],
+            ButtonEvents = [new() { Event = "Tapped", Script = "return true;" }],
         };
         var item = Base();
-        item.ButtonEvents!.Add(new() { Event = "tapped", Script = "Tags(\\"X\\").Write(false);" });
+        item.ButtonEvents!.Add(new() { Event = "tapped", Script = "return false;" });
         Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
         item = Base(); item.ButtonEvents![0].Script = " ";
         Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
@@ -303,7 +303,6 @@ public class HmiWriteCatalogTests
         item = Base(); item.ItemType = "rectangle";
         Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
     }
-
     [Fact]
     public void WorkerRequest_NormalizesEventTextAndPreservesOriginalSelector()
     {
