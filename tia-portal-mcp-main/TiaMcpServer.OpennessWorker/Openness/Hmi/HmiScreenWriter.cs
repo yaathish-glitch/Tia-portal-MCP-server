@@ -204,10 +204,17 @@ public static class HmiScreenWriter
     public static HmiWriteOutcomeInfo UpdateItem(ProjectBase project, HmiSoftware software, HmiWriteRequestInfo write)
     {
         var outcome = HmiWriteExecutionScope.StartOutcome(write.ItemName!);
+        // NamedScreenItems uses the validation-qualified key "Screen/Item".
+        // The write API receives the unqualified item name, so compare the actual item.Name
+        // rather than the qualified validation key (which caused existing items to appear missing).
         var match = HmiScreenReader.NamedScreenItems(software, write.ScreenName!)
-            .Where(x => string.Equals(x.Name, write.ItemName, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-        if (match.Length == 0) throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen item '{write.ItemName}' was not found.");
-        if (match.Length > 1) throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screen items are named '{write.ItemName}'.");
+            .Where(x => string.Equals(
+                HmiReadLog.Guard(() => ((HmiScreenItemBase)x.Item).Name, "A screen item name"),
+                write.ItemName,
+                StringComparison.OrdinalIgnoreCase))
+            .Take(2).ToArray();
+        if (match.Length == 0) throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen item '{write.ItemName}' was not found on screen '{write.ScreenName}'.");
+        if (match.Length > 1) throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screen items are named '{write.ItemName}' on screen '{write.ScreenName}'.");
         var item = (HmiScreenItemBase)match[0].Item;
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
         if (write.TagName is not null)
