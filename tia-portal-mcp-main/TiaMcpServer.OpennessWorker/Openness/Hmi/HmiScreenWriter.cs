@@ -169,6 +169,8 @@ public static class HmiScreenWriter
 
             if (write.TagName is not null)
                 ApplyTag(outcome, software, item!, write);
+            if (write.IoFieldProperties is not null)
+                ApplyIoFieldProperties(outcome, software, item!, write.IoFieldProperties);
 
             if (write.ButtonEvents is not null)
             {
@@ -210,6 +212,8 @@ public static class HmiScreenWriter
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
+        if (write.IoFieldProperties is not null)
+            ApplyIoFieldProperties(outcome, software, item, write.IoFieldProperties);
         if (write.ButtonEvents is not null)
         {
             if (!IsItem(item, "HmiButton"))
@@ -219,6 +223,94 @@ public static class HmiScreenWriter
         }
         HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
         return outcome;
+    }
+
+    // Aliases map the visible Unified property labels to the exact engineering attribute names.
+    // Actual support is still decided at runtime from GetAttributeInfos(), never from this alias list.
+    private static readonly IReadOnlyDictionary<string, string> IoFieldPropertyAliases =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Position.Left"] = "Left", ["Position.Top"] = "Top",
+            ["Size.Width"] = "Width", ["Size.Height"] = "Height",
+            ["Rotation.Angle"] = "RotationAngle",
+            ["Rotation.Pivot.X"] = "RotationCenterX", ["Rotation.Pivot.Y"] = "RotationCenterY",
+            ["Rotation.Pivot.Mode"] = "RotationCenterPlacement",
+            ["Tooltip"] = "ToolTipText", ["Visibility"] = "Visible",
+            ["Background.Color"] = "BackColor", ["Foreground.Color"] = "ForeColor",
+            ["Border.Color"] = "BorderColor", ["Border.Width"] = "BorderWidth",
+            ["Focus.ShowVisibility"] = "ShowFocusVisual",
+            ["Alignment.Horizontal"] = "HorizontalTextAlignment",
+            ["Alignment.Vertical"] = "VerticalTextAlignment",
+            ["ProcessValue"] = "ProcessValue", ["OutputFormat"] = "OutputFormat",
+            ["ShiftDecimalPlaces"] = "ShiftDecimalPlaces", ["Opacity"] = "Opacity",
+            ["TabIndex"] = "TabIndex", ["Authorization"] = "Authorization",
+            ["ExplicitUnlock"] = "RequireExplicitUnlock", ["OperatorControl"] = "Enabled",
+            ["ConnectionQuality"] = "CurrentQuality", ["ConnectionStatus"] = "CurrentQuality"
+        };
+
+    private static void ApplyIoFieldProperties(HmiWriteOutcomeInfo outcome, HmiSoftware software,
+        HmiScreenItemBase item, IEnumerable<HmiIoFieldPropertyChangeInfo> changes)
+    {
+        if (!IsItem(item, "HmiIOField") && !IsItem(item, "HmiSymbolicIOField"))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"ioFieldProperties requires an I/O field; received '{item.GetType().Name}'.");
+
+        var engineering = (IEngineeringObject)item;
+        var attributes = engineering.GetAttributeInfos()
+            .ToDictionary(attribute => attribute.Name, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var change in changes)
+        {
+            var requested = change.Property;
+            var attribute = IoFieldPropertyAliases.TryGetValue(requested, out var mapped) ? mapped : requested;
+            if (!attributes.TryGetValue(attribute, out var info))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"I/O-field property '{requested}' is not exposed by the installed TIA Portal Openness type '{item.GetType().FullName}'.");
+
+            if (change.Mode == "dynamization")
+            {
+                if (change.DynamizationType != "tag")
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"Dynamization type '{change.DynamizationType}' is not implemented by the verified Openness path for '{requested}'.");
+                if (requested.Equals("ConnectionQuality", StringComparison.OrdinalIgnoreCase)
+                    || requested.Equals("ConnectionStatus", StringComparison.OrdinalIgnoreCase))
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"'{requested}' is a read-only quality/status value and cannot be tag-dynamized.");
+                Set(outcome, $"{requested} tag dynamization",
+                    () => BindTag(software, item, change.TagName!, attribute));
+                continue;
+            }
+
+            if ((info.AccessMode & EngineeringAttributeAccessMode.Write) == 0)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"I/O-field property '{requested}' exists but is not writable through Openness (AccessMode={info.AccessMode}).");
+
+            if (change.Value is null)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Static property '{requested}' requires a value.");
+
+            var supportedType = info.SupportedTypes.FirstOrDefault()
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"Openness did not declare a supported value type for '{attribute}'.");
+            object? value;
+            try
+            {
+                value = System.Text.Json.JsonSerializer.Deserialize(change.Value.Value.GetRawText(), supportedType);
+                if (value is null && supportedType.IsValueType)
+                    throw new InvalidOperationException($"Null is not valid for {supportedType.Name}.");
+            }
+            catch (Exception exception)
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Value for '{requested}' cannot be converted to Openness type '{supportedType.Name}': {exception.Message}");
+            }
+
+            Set(outcome, requested, () => engineering.SetAttribute(attribute, value!));
+            var actual = engineering.GetAttribute(attribute);
+            if (!Equals(actual, value))
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"TIA Portal did not retain '{requested}'. Requested '{value}', read back '{actual}'.");
+        }
     }
 
     private static bool IsItem(object item, string typeName)
