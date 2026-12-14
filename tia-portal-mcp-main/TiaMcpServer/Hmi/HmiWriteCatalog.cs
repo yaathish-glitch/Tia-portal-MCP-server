@@ -152,7 +152,9 @@ public static class HmiWriteCatalog
                     if (change.Mode is not ("static" or "dynamization")) Error("ioFieldProperties mode must be static or dynamization.");
                     if (change.Mode == "static" && (change.Value is null || change.Value.Value.ValueKind == JsonValueKind.Undefined)) Error($"Static property '{change.Property}' requires value.");
                     if (change.Mode == "dynamization" && (change.DynamizationType != "tag" || string.IsNullOrWhiteSpace(change.TagName))) Error($"Dynamization for '{change.Property}' currently requires type tag and tagName.");
-                    if (change.Mode == "static" && (change.TagName is not null || change.DynamizationType is not null)) Error($"Static property '{change.Property}' cannot include dynamization fields.");
+                    if (change.Mode == "dynamization" && change.BitNumber is < 0 or > 63) Error($"Single-bit dynamization bitNumber for '{change.Property}' must be between 0 and 63.");
+                    if (change.Mode == "dynamization" && (change.ValueWhenBitOff is null || change.ValueWhenBitOn is null || change.BitNumber is null)) Error($"Tag dynamization for '{change.Property}' requires bitNumber, valueWhenBitOff, and valueWhenBitOn.");
+                    if (change.Mode == "static" && (change.TagName is not null || change.DynamizationType is not null || change.BitNumber is not null || change.ValueWhenBitOff is not null || change.ValueWhenBitOn is not null)) Error($"Static property '{change.Property}' cannot include dynamization fields.");
                 }
             }
             if (r.Operation is "create_screen_item" or "update_screen_item")
