@@ -255,7 +255,7 @@ public static class HmiScreenWriter
     }
 
     /// <summary>Creates or replaces the requested Unified HMI event handlers and their JavaScript bodies.</summary>
-    private static void BindButtonEvents(HmiScreenItemBase item, IReadOnlyList<HmiButtonEventInfo> requested)
+    private static void BindButtonEvents<TEvent>(HmiScreenItemBase item, IEnumerable<TEvent> requested)
     {
         var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -269,9 +269,17 @@ public static class HmiScreenWriter
         var available = Enum.GetNames(eventType);
         foreach (var entry in requested)
         {
-            var eventName = available.FirstOrDefault(name => string.Equals(name, entry.Event, StringComparison.OrdinalIgnoreCase))
+            if (entry is null)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "Button event entries cannot be null.");
+            var entryType = entry.GetType();
+            var eventNameValue = entryType.GetProperty("Event", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
+            var scriptValue = entryType.GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
+            if (string.IsNullOrWhiteSpace(eventNameValue) || scriptValue is null)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "Each button event entry must expose Event and Script values.");
+            var eventName = available.FirstOrDefault(name => string.Equals(name, eventNameValue, StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    $"Unknown button event '{entry.Event}'. Available events: {string.Join(", ", available)}.");
+                    $"Unknown button event '{eventNameValue}'. Available events: {string.Join(", ", available)}.");
             var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(handler =>
                 string.Equals(handler.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)?.ToString(),
                     eventName, StringComparison.OrdinalIgnoreCase));
@@ -281,7 +289,7 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{entry.Script}\n}}");
+            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptValue}\\n}}");
         }
     }
 
