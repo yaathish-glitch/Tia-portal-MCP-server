@@ -181,13 +181,45 @@ and target at its execution turn.
 | `update_alarm` | `alarmKind`, `alarmName` | `newName` and create fields valid for that kind |
 | `delete_alarm` | `alarmKind`, `alarmName` | – |
 | `create_screen` | `screenName` | – |
-| `create_screen_item` | `screenName`, `itemName`, `itemType`, `left`, `top`, `width`, `height` | `text` (required for `button` and `text`) |
+| `create_screen_item` | `screenName`, `itemName`, `itemType`, `left`, `top`, `width`, `height` | `text` (required for `button` and `text`), `backgroundColor`, `tagName`, `tagProperty`, `buttonAction`, `buttonEvents` |\n| `update_screen_item` | `screenName`, `itemName`, `tagName` | `tagProperty`, `buttonAction`, `buttonEvents` |
 
-`create_screen_item` supports `button`, `rectangle`, `ellipse`, `text` and `ioField`. Coordinates
-are nonnegative pixels; width and height must be positive. Button labels and text-box content are
-written in the project's first active language. Items can be placed on a screen created earlier in
-the same ordered batch. This initial operation creates the object and its geometry only; tag linking,
-appearance and other property changes are future operations.
+`create_screen_item` supports `button`, `rectangle`, `ellipse`, `text` and `ioField`.
+Coordinates are nonnegative pixels; width and height must be positive. Button labels and text-box
+content are written in the project's first active language. Items can be placed on a screen created
+earlier in the same ordered batch. Button background color is a static HTML color. Tag linking uses
+`ProcessValue` for I/O fields and `Visible` / `Enabled` dynamizations for buttons; the legacy
+`buttonAction` supports `setBit`, `resetBit` and `invertBit`.
+
+For custom button logic, supply `buttonEvents` as an array of `{ "event", "script" }` objects on
+`create_screen_item` or `update_screen_item`. Each `event` must exactly match (case-insensitively)
+an event enum exposed by the loaded TIA Portal Openness version. The worker checks the enum at
+execution time, creates or reuses that event handler, and writes the supplied JavaScript statement
+body into an exported handler function. For example:
+
+```json
+{
+  "operationId": "create-start-button",
+  "operation": "create_screen_item",
+  "screenName": "Main",
+  "itemName": "StartButton",
+  "itemType": "button",
+  "left": 20,
+  "top": 20,
+  "width": 140,
+  "height": 48,
+  "text": "Start",
+  "buttonEvents": [
+    { "event": "Tapped", "script": "Tags(\\"Motor_Start\\").Write(true);" },
+    { "event": "Released", "script": "Tags(\\"Motor_Start\\").Write(false);" }
+  ]
+}
+```
+
+The event names above are illustrative: available names vary by TIA Portal version and are
+validated against the actual event enum on the target installation. Scripts are trusted project
+code and execute in WinCC Unified runtime context; validate them before writing. A request can
+contain 1–32 unique event names, each with a nonblank script body of at most 32,768 characters.
+Custom `buttonEvents` cannot be combined with `buttonAction` in the same operation.
 
 ### Fields and dependencies
 
