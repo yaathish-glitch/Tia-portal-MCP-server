@@ -92,25 +92,33 @@ internal sealed class HmiWorkingState
             var isButton = existing.ItemType.Contains("Button", StringComparison.OrdinalIgnoreCase)
                 && !existing.ItemType.Contains("Radio", StringComparison.OrdinalIgnoreCase);
             var isIoField = existing.ItemType.Contains("IOField", StringComparison.OrdinalIgnoreCase);
-            if (!isButton && !isIoField)
+            if (r.TagName is not null && !isButton && !isIoField)
                 throw new ResolutionException(WorkerFailureCategories.TargetKindUnsupported,
                     $"Tag assignment supports only buttons and IO fields, not '{existing.ItemType}'.");
             if (r.ButtonAction is not null && !isButton)
                 throw new ResolutionException(WorkerFailureCategories.TargetKindUnsupported, "'buttonAction' is supported only for buttons.");
-            if (isIoField && r.TagProperty is not (null or "ProcessValue"))
+            if (r.ButtonEvents is not null && !isButton)
+                throw new ResolutionException(WorkerFailureCategories.TargetKindUnsupported, "'buttonEvents' is supported only for buttons.");
+            if (r.TagName is not null && isIoField && r.TagProperty is not (null or "ProcessValue"))
                 throw new ResolutionException(WorkerFailureCategories.TargetKindUnsupported, "IO field tag bindings must use tagProperty 'ProcessValue'.");
-            if (isButton && r.TagProperty == "ProcessValue")
+            if (r.TagName is not null && isButton && r.TagProperty == "ProcessValue")
                 throw new ResolutionException(WorkerFailureCategories.TargetKindUnsupported, "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
             var updateChanges = new List<HmiFieldChange>();
-            if (r.ButtonAction is not null)
-                updateChanges.Add(new("buttonAction", null, r.ButtonAction, false));
-            else
-                updateChanges.Add(new("tagProperty", null, r.TagProperty ?? (isIoField ? "ProcessValue" : "Visible"), r.TagProperty is null));
-            updateChanges.Add(new("tagName", null, r.TagName, false));
+            if (r.TagName is not null)
+            {
+                if (r.ButtonAction is not null)
+                    updateChanges.Add(new("buttonAction", null, r.ButtonAction, false));
+                else
+                    updateChanges.Add(new("tagProperty", null, r.TagProperty ?? (isIoField ? "ProcessValue" : "Visible"), r.TagProperty is null));
+                updateChanges.Add(new("tagName", null, r.TagName, false));
+            }
+            if (r.ButtonEvents is not null)
+                updateChanges.Add(new("buttonEvents", null, string.Join(", ", r.ButtonEvents.Select(e => e.Event)), false));
             var screenIdentity = Identity("Screen", r.ScreenName!);
             var itemIdentity = Identity("ScreenItem", existing.Name, table: r.ScreenName);
-            return new(r.Operation, itemIdentity, updateChanges, null,
-                Dependency(new[] { screenIdentity, itemIdentity, Identity("Tag", r.TagName!) }));
+            var dependencies = new List<HmiTargetIdentity> { screenIdentity, itemIdentity };
+            if (r.TagName is not null) dependencies.Add(Identity("Tag", r.TagName));
+            return new(r.Operation, itemIdentity, updateChanges, null, Dependency(dependencies));
         }
         if (r.Operation is "create_screen" or "create_screen_item")
         {
@@ -130,6 +138,7 @@ internal sealed class HmiWorkingState
                 Add("width", r.Width); Add("height", r.Height); Add("text", r.Text);
                 Add("backgroundColor", r.BackgroundColor);
                 Add("tagName", r.TagName); Add("tagProperty", r.TagProperty); Add("buttonAction", r.ButtonAction);
+                Add("buttonEvents", r.ButtonEvents is null ? null : string.Join(", ", r.ButtonEvents.Select(e => e.Event)));
             }
             return new(r.Operation, screenItemIdentity, screenChanges, null,
                 r.Operation == "create_screen_item" ? Dependency(new[] { screenIdentity }) : null);
