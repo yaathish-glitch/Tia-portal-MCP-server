@@ -72,9 +72,9 @@ public static class HmiScreenWriter
                     .Where(file =>
                     {
                         var name = Path.GetFileName(file);
-                        return name.Contains("Hmi", StringComparison.OrdinalIgnoreCase)
-                            || name.Contains("Unified", StringComparison.OrdinalIgnoreCase)
-                            || name.Contains("WinCC", StringComparison.OrdinalIgnoreCase);
+                        return name.IndexOf("Hmi", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("Unified", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("WinCC", StringComparison.OrdinalIgnoreCase) >= 0;
                     })
                     .ToArray();
             }
