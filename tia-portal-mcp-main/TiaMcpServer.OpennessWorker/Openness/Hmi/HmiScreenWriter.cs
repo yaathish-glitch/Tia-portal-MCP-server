@@ -301,6 +301,12 @@ public static class HmiScreenWriter
                     || requested.Equals("ConnectionStatus", StringComparison.OrdinalIgnoreCase))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         $"'{requested}' is a read-only quality/status value and cannot be tag-dynamized.");
+                var hasSingleBitSettings = change.BitNumber is not null || change.ValueWhenBitOff is not null || change.ValueWhenBitOn is not null;
+                if (!hasSingleBitSettings)
+                {
+                    Set(outcome, $"{requested} tag dynamization", () => BindTag(software, item, change.TagName!, attribute));
+                    continue;
+                }
                 if (change.BitNumber is null || change.ValueWhenBitOff is null || change.ValueWhenBitOn is null)
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         $"Single-bit dynamization for '{requested}' requires bitNumber, valueWhenBitOff, and valueWhenBitOn.");
