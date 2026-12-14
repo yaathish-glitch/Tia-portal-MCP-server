@@ -256,8 +256,26 @@ public static class HmiScreenWriter
                 $"ioFieldProperties requires an I/O field; received '{item.GetType().Name}'.");
 
         var engineering = (IEngineeringObject)item;
-        var attributes = engineering.GetAttributeInfos()
-            .ToDictionary(attribute => attribute.Name, StringComparer.OrdinalIgnoreCase);
+        // The checked-in reference stubs intentionally expose only a subset of Siemens APIs.
+        // Resolve self-description metadata reflectively so this source compiles against both
+        // the stubs and the real V21 Openness assemblies. At runtime, the native API remains authoritative.
+        var getInfos = engineering.GetType().GetMethod("GetAttributeInfos", BindingFlags.Instance | BindingFlags.Public)
+            ?? typeof(IEngineeringObject).GetMethod("GetAttributeInfos", BindingFlags.Instance | BindingFlags.Public);
+        if (getInfos is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed TIA Portal Openness API does not expose IEngineeringObject.GetAttributeInfos().");
+        var rawInfos = getInfos.Invoke(engineering, null) as System.Collections.IEnumerable
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "TIA Portal returned no attribute metadata for this I/O field.");
+
+        var attributes = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rawInfo in rawInfos)
+        {
+            if (rawInfo is null) continue;
+            var name = rawInfo.GetType().GetProperty("Name")?.GetValue(rawInfo)?.ToString();
+            if (!string.IsNullOrWhiteSpace(name))
+                attributes[name] = rawInfo;
+        }
 
         foreach (var change in changes)
         {
@@ -281,17 +299,23 @@ public static class HmiScreenWriter
                 continue;
             }
 
-            if ((info.AccessMode & EngineeringAttributeAccessMode.Write) == 0)
+            var accessMode = info.GetType().GetProperty("AccessMode")?.GetValue(info)?.ToString() ?? "Unknown";
+            if (!accessMode.Contains("Write", StringComparison.OrdinalIgnoreCase))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    $"I/O-field property '{requested}' exists but is not writable through Openness (AccessMode={info.AccessMode}).");
+                    $"I/O-field property '{requested}' exists but is not writable through Openness (AccessMode={accessMode}).");
 
             if (change.Value is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     $"Static property '{requested}' requires a value.");
 
-            var supportedType = info.SupportedTypes.FirstOrDefault()
-                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            var supportedTypes = info.GetType().GetProperty("SupportedTypes")?.GetValue(info) as System.Collections.IEnumerable;
+            var supportedType = supportedTypes?.Cast<object>()
+                .Select(candidate => candidate as Type)
+                .FirstOrDefault(candidate => candidate is not null);
+            if (supportedType is null)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     $"Openness did not declare a supported value type for '{attribute}'.");
+
             object? value;
             try
             {
