@@ -313,7 +313,7 @@ public static class HmiScreenWriter
                 if (change.BitNumber < 0 || change.BitNumber > 63)
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         $"Single-bit dynamization bitNumber for '{requested}' must be between 0 and 63.");
-                if (supportedBooleanProperty(attribute, info) == false)
+                if (supportedBooleanProperty(attribute, info) != true)
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         $"Single-bit mapping for '{requested}' requires a Boolean engineering property.");
                 Set(outcome, $"{requested} single-bit tag dynamization", () =>
