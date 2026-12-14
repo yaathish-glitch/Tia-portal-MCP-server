@@ -219,7 +219,7 @@ public class HmiWriteCatalogTests
     [InlineData("update_alarm", "AlarmKind AlarmName", "NewName TriggerTag Condition ConditionValue AlarmClass Priority EventText InfoText BitNumber TriggerMode")]
     [InlineData("delete_alarm", "AlarmKind AlarmName", "")]
     [InlineData("create_screen", "ScreenName", "")]
-    [InlineData("create_screen_item", "ScreenName ItemName ItemType Left Top Width Height", "Text")]
+    [InlineData("create_screen_item", "ScreenName ItemName ItemType Left Top Width Height", "Text BackgroundColor TagName TagProperty ButtonAction ButtonEvents")]
     public void OperationFieldSets_RejectEveryForeignField(string operation, string required, string optional)
     {
         var allowed = (required + " " + optional).Split(' ');
@@ -255,6 +255,78 @@ public class HmiWriteCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("ProcessValue", true)]
+    [InlineData("Visible", true)]
+    [InlineData("Enabled", true)]
+    [InlineData("BackColor", false)]
+    public void IoFieldTagProperties_SeparateProcessValueFromExplicitDynamizations(string? property, bool valid)
+    {
+        var create = new HmiWriteOperationRequest
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Level",
+            ItemType = "ioField", Left = 10, Top = 10, Width = 120, Height = 32,
+            TagName = "LevelTag", TagProperty = property,
+        };
+        var update = new HmiWriteOperationRequest
+        {
+            OperationId = "update", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Level",
+            TagName = "LevelTag", TagProperty = property,
+        };
+
+        Assert.Equal(valid, HmiWriteCatalog.ValidateWrite([create]).IsValid);
+        Assert.Equal(valid, HmiWriteCatalog.ValidateWrite([update]).IsValid);
+    }
+
+    [Fact]
+    public void ButtonEvents_AreAcceptedForButtonCreateAndUpdate()
+    {
+        var handlers = new List<HmiButtonEventInfo>
+        {
+            new() { Event = "Tapped", Script = "return true;" },
+            new() { Event = "Released", Script = "return false;" },
+        };
+        var create = new HmiWriteOperationRequest
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Start",
+            ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Start",
+            ButtonEvents = handlers,
+        };
+        Assert.True(HmiWriteCatalog.ValidateWrite([create]).IsValid);
+        var update = new HmiWriteOperationRequest
+        {
+            OperationId = "update", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Start",
+            ButtonEvents = handlers,
+        };
+        Assert.True(HmiWriteCatalog.ValidateWrite([update]).IsValid);
+        Assert.Equal("Released", HmiWriteCatalog.ToWorkerRequest(update).ButtonEvents![1].Event);
+        var emptyUpdate = new HmiWriteOperationRequest
+        {
+            OperationId = "empty", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Start",
+        };
+        Assert.False(HmiWriteCatalog.ValidateWrite([emptyUpdate]).IsValid);
+    }
+
+    [Fact]
+    public void ButtonEvents_RejectInvalidOrConflictingDefinitions()
+    {
+        HmiWriteOperationRequest Base() => new()
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Start",
+            ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Start",
+            ButtonEvents = [new() { Event = "Tapped", Script = "return true;" }],
+        };
+        var item = Base();
+        item.ButtonEvents!.Add(new() { Event = "tapped", Script = "return false;" });
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ButtonEvents![0].Script = " ";
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ButtonAction = "setBit"; item.TagName = "X";
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ItemType = "rectangle";
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+    }
     [Fact]
     public void WorkerRequest_NormalizesEventTextAndPreservesOriginalSelector()
     {

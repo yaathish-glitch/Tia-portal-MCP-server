@@ -373,6 +373,30 @@ public class HmiWritePlannerTests
     }
 
     [Fact]
+    public async Task EventOnlyScreenItemUpdatePlansWithoutTagDependency()
+    {
+        using var f = await Fixture.Create();
+        f.Put("hmi_list_screen_items", new HmiScreenItemListInfo
+        {
+            Screen = "Main",
+            Page = new(0, 2000, 1, null),
+            Items = [new() { Name = "Start", ItemType = "HmiButton" }],
+        });
+        var update = new HmiWriteOperationRequest
+        {
+            OperationId = "events", Operation = "update_screen_item", HmiName = "H",
+            ScreenName = "Main", ItemName = "Start",
+            ButtonEvents = [new() { Event = "Tapped", Script = "return true;" }],
+        };
+
+        var result = await new HmiWritePlanner(f.Client).PlanAsync([update]);
+
+        Assert.True(result.Plan.Success, result.Plan.Error?.Message);
+        Assert.Contains(result.Plan.Items[0].Effect!.Changes, change => change.Field == "buttonEvents");
+        Assert.Contains(f.Requests, request => request.Method == "hmi_list_screen_items");
+    }
+
+    [Fact]
     public async Task PlanDeclaresNoReplan()
     {
         using var f = await Fixture.Create();

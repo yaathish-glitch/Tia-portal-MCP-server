@@ -24,6 +24,98 @@ public static class HmiScreenWriter
         ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
     };
 
+    /// <summary>
+    /// Resolves screen item types from the Openness assemblies. Element widgets such as HmiIOField
+    /// can live in a separate Siemens assembly that is not loaded until first use, so searching
+    /// only the current AppDomain assembly list can incorrectly report a supported item as absent.
+    /// </summary>
+    private static Type ResolveScreenItemType(string itemType, string fullName)
+    {
+        var candidateNames = itemType == "ioField"
+            ? new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiIOField" }
+            : new[] { fullName };
+
+        Type? FindLoadedType()
+        {
+            var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+            foreach (var candidate in candidateNames)
+            {
+                var found = assemblies.Select(assembly => assembly.GetType(candidate, false))
+                    .FirstOrDefault(type => type is not null);
+                if (found is not null)
+                    return found;
+            }
+            return null;
+        }
+
+        var resolved = FindLoadedType();
+        if (resolved is not null)
+            return resolved;
+
+        var directories = new[]
+            {
+                Path.GetDirectoryName(typeof(HmiScreen).Assembly.Location),
+                Path.GetDirectoryName(typeof(HmiSoftware).Assembly.Location),
+                AppDomain.CurrentDomain.BaseDirectory
+            }
+            .Where(directory => !string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var directory in directories)
+        {
+            // Load the Unified Openness assemblies lazily. In particular, the widget assembly
+            // may not be loaded merely because HmiScreen/HmiSoftware types have been used.
+            IEnumerable<string> candidates;
+            try
+            {
+                candidates = Directory.EnumerateFiles(directory!, "Siemens.Engineering*.dll")
+                    .Where(file =>
+                    {
+                        var name = Path.GetFileName(file);
+                        return name.IndexOf("Hmi", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("Unified", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("WinCC", StringComparison.OrdinalIgnoreCase) >= 0;
+                    })
+                    .ToArray();
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var assemblyPath in candidates)
+            {
+                try
+                {
+                    Assembly.LoadFrom(assemblyPath);
+                }
+                catch (Exception exception) when (exception is FileLoadException
+                    or FileNotFoundException or BadImageFormatException)
+                {
+                    // A version-specific or native-adjacent Siemens assembly may not be loadable
+                    // in this worker. Continue searching; the final diagnostic reports the miss.
+                }
+
+                resolved = FindLoadedType();
+                if (resolved is not null)
+                    return resolved;
+            }
+        }
+
+        var searched = string.Join("; ", directories);
+        var loaded = string.Join(", ", AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(assembly => assembly.GetName().Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase));
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"TIA Portal does not expose screen item type '{itemType}'. Tried: {string.Join(", ", candidateNames)}. " +
+            $"Searched Openness assembly directories: {searched}. Loaded Siemens assemblies: {loaded}.");
+    }
+
     public static HmiWriteOutcomeInfo CreateScreen(HmiSoftware software, HmiWriteRequestInfo write)
     {
         var outcome = HmiWriteExecutionScope.StartOutcome(write.ScreenName!);
@@ -54,9 +146,7 @@ public static class HmiScreenWriter
             var screen = (HmiScreen)matches[0].Item;
             HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
             var fullName = ItemTypes[write.ItemType!];
-            var type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t is not null)
-                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    $"TIA Portal does not expose screen item type '{write.ItemType}' in the loaded Openness assemblies.");
+            var type = ResolveScreenItemType(write.ItemType!, fullName);
             HmiScreenItemBase? item = null;
             Set(outcome, "Create", () => item = CreateItemNative(screen.ScreenItems, type, write.ItemName!));
             Set(outcome, "Left", () => ((IEngineeringObject)item!).SetAttribute("Left", write.Left!.Value));
@@ -79,6 +169,14 @@ public static class HmiScreenWriter
 
             if (write.TagName is not null)
                 ApplyTag(outcome, software, item!, write);
+
+            if (write.ButtonEvents is not null)
+            {
+                if (!IsItem(item!, "HmiButton"))
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        "'buttonEvents' is supported only for HMI buttons.");
+                Set(outcome, "Button events", () => BindButtonEvents(item!, write.ButtonEvents!));
+            }
 
             if (write.Text is not null)
             {
@@ -112,6 +210,13 @@ public static class HmiScreenWriter
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
+        if (write.ButtonEvents is not null)
+        {
+            if (!IsItem(item, "HmiButton"))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "'buttonEvents' is supported only for HMI buttons.");
+            Set(outcome, "Button events", () => BindButtonEvents(item, write.ButtonEvents!));
+        }
         HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
         return outcome;
     }
@@ -140,15 +245,69 @@ public static class HmiScreenWriter
             return;
         }
         var propertyName = write.TagProperty ?? (isIoField ? "ProcessValue" : "Visible");
-        if (isIoField && propertyName != "ProcessValue")
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "IO field tag bindings must use tagProperty 'ProcessValue'.");
         if (isButton && propertyName == "ProcessValue")
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
-        Set(outcome, $"Tag: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
+        if (isIoField && propertyName == "ProcessValue")
+        {
+            // WinCC Unified IOField.ProcessValue is the direct General > Process value
+            // property. It must not be created as an Animations/Dynamization binding.
+            var tag = HmiTagLookup.FindUnique(software, write.TagName!, describe: true);
+            Set(outcome, "Process value", () => ((IEngineeringObject)item).SetAttribute("ProcessValue", tag.Name));
+            return;
+        }
+        if (isIoField && propertyName is not ("Visible" or "Enabled"))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "IO field tag dynamizations currently support only explicitly requested 'Visible' or 'Enabled' properties.");
+        Set(outcome, $"Tag dynamization: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
     }
 
+    /// <summary>Creates or replaces the requested Unified HMI event handlers and their JavaScript bodies.</summary>
+    private static void BindButtonEvents<TEvent>(HmiScreenItemBase item, IEnumerable<TEvent> requested)
+    {
+        var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers on HmiButton.");
+        var create = handlers.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && !method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType.IsEnum)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers.Create(<event type>).");
+        var eventType = create.GetParameters()[0].ParameterType;
+        var available = Enum.GetNames(eventType);
+        foreach (var entry in requested)
+        {
+            if (entry is null)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "Button event entries cannot be null.");
+            var entryType = entry.GetType();
+            var eventNameValue = entryType.GetProperty("Event", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
+            var scriptValue = entryType.GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
+            if (string.IsNullOrWhiteSpace(eventNameValue) || scriptValue is null)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "Each button event entry must expose Event and Script values.");
+            var eventName = available.FirstOrDefault(name => string.Equals(name, eventNameValue, StringComparison.OrdinalIgnoreCase))
+                ?? throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Unknown button event '{eventNameValue}'. Available events: {string.Join(", ", available)}.");
+            var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(handler =>
+                string.Equals(handler.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)?.ToString(),
+                    eventName, StringComparison.OrdinalIgnoreCase));
+            var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
+            var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
+            if (script?.CanWrite != true || script.PropertyType != typeof(string))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
+            var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
+            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptValue}\\n}}");
+        }
+    }
+
+    private static string JavaScriptIdentifier(string value)
+    {
+        var chars = value.Select((c, i) => (c, i))
+            .Select(x => (char.IsLetterOrDigit(x.c) || x.c is '_' or '$') && (x.i != 0 || !char.IsDigit(x.c)) ? x.c : '_')
+            .ToArray();
+        return chars.Length == 0 ? "_" : new string(chars);
+    }
     private static readonly string[] PressEventNames = { "Tapped", "Press", "Pressed", "Down", "Activated", "Click" };
 
     /// <summary>
@@ -222,21 +381,43 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"Screen item type '{item.GetType().Name}' does not expose tag dynamizations.");
         var create = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .FirstOrDefault(method => method.Name == "Create" && method.GetParameters().Length == 1
-                && method.GetParameters()[0].ParameterType == typeof(string))
+            .FirstOrDefault(method => method.Name == "Create" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType == typeof(string))
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose Dynamizations.Create(string).");
+                "The loaded TIA Portal Openness API does not expose Dynamizations.Create<TagDynamization>(string).");
         var find = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
             .FirstOrDefault(method => method.Name == "Find" && method.GetParameters().Length == 1
                 && method.GetParameters()[0].ParameterType == typeof(string));
         // Re-binding an existing property reuses its dynamization instead of failing on a duplicate Create.
-        var dynamization = find?.Invoke(dynamizations, new object[] { propertyName })
-            ?? Invoke(create, dynamizations, new object[] { propertyName });
+        var dynamization = find?.Invoke(dynamizations, new object[] { propertyName });
+        if (dynamization is null)
+        {
+            var tagDynamizationType = AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(GetLoadableTypes)
+                .FirstOrDefault(type => type.Name == "TagDynamization"
+                    && type.Namespace?.Contains("HmiUnified", StringComparison.OrdinalIgnoreCase) == true)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The loaded TIA Portal Openness assemblies do not expose the TagDynamization type.");
+            dynamization = Invoke(create.MakeGenericMethod(tagDynamizationType), dynamizations, new object[] { propertyName });
+        }
         var tagProperty = dynamization.GetType().GetProperty("Tag", BindingFlags.Instance | BindingFlags.Public);
-        if (tagProperty?.CanWrite != true)
+        if (tagProperty?.CanWrite != true || tagProperty.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose a writable tag dynamization Tag property.");
-        tagProperty.SetValue(dynamization, tag);
+                "The loaded TIA Portal Openness API does not expose a writable string Tag property on TagDynamization.");
+        // V21 Openness models TagDynamization.Tag as the HMI tag name (String), not an HmiTag object.
+        tagProperty.SetValue(dynamization, tag.Name);
+    }
+
+    private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            return exception.Types.OfType<Type>();
+        }
     }
 
     private static object Invoke(MethodInfo method, object target, object[] arguments)
