@@ -248,18 +248,13 @@ public static class HmiScreenWriter
         if (isButton && propertyName == "ProcessValue")
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
-        if (isIoField && propertyName == "ProcessValue")
-        {
-            // WinCC Unified IOField.ProcessValue is the direct General > Process value
-            // property. It must not be created as an Animations/Dynamization binding.
-            var tag = HmiTagLookup.FindUnique(software, write.TagName!, describe: true);
-            Set(outcome, "Process value", () => ((IEngineeringObject)item).SetAttribute("ProcessValue", tag.Name));
-            return;
-        }
-        if (isIoField && propertyName is not ("Visible" or "Enabled"))
+        if (isIoField && propertyName is not ("ProcessValue" or "Visible" or "Enabled"))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "IO field tag dynamizations currently support only explicitly requested 'Visible' or 'Enabled' properties.");
-        Set(outcome, $"Tag dynamization: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
+                "IO field tag dynamization currently supports 'ProcessValue', 'Visible', or 'Enabled'.");
+        // In WinCC Unified, General > Process value is selected in the Dynamization column.
+        // It is a TagDynamization, not a direct string-valued ProcessValue assignment.
+        Set(outcome, isIoField && propertyName == "ProcessValue" ? "Process value dynamization" : $"Tag dynamization: {propertyName}",
+            () => BindTag(software, item, write.TagName!, propertyName));
     }
 
     /// <summary>Creates or replaces the requested Unified HMI event handlers and their JavaScript bodies.</summary>
