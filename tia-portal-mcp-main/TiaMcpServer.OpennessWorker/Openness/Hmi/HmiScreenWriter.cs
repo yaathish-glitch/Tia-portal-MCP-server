@@ -198,8 +198,10 @@ public static class HmiScreenWriter
     private static string JavaScriptIdentifier(string value)
     {
         var chars = value.Select((c, i) => (c, i))
-            .Select(x => (char.IsLetterOrDigit(x.c) || x.c is '_' or '
-
+            .Select(x => (char.IsLetterOrDigit(x.c) || x.c is '_' or '$') && (x.i != 0 || !char.IsDigit(x.c)) ? x.c : '_')
+            .ToArray();
+        return chars.Length == 0 ? "_" : new string(chars);
+    }
     /// <summary>
     /// Writes a press event handler script (set, reset or invert a Bool tag) through reflection, because the
     /// event handler API differs between Openness versions. Reuses an existing handler for the same event.
