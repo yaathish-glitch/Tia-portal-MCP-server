@@ -113,7 +113,7 @@ internal sealed class HmiWorkingState
                 updateChanges.Add(new("tagName", null, r.TagName, false));
             }
             if (r.ButtonEvents is not null)
-                updateChanges.Add(new("buttonEvents", null, string.Join(", ", r.ButtonEvents.Select(e => e.Event)), false));
+                updateChanges.Add(new("buttonEvents", null, JsonSerializer.Serialize(r.ButtonEvents), false));
             var screenIdentity = Identity("Screen", r.ScreenName!);
             var itemIdentity = Identity("ScreenItem", existing.Name, table: r.ScreenName);
             var dependencies = new List<HmiTargetIdentity> { screenIdentity, itemIdentity };
