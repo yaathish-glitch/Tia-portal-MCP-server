@@ -85,7 +85,7 @@ public static class HmiScreenWriter
                 if (!IsItem(item!, "HmiButton"))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         "'buttonEvents' is supported only for HMI buttons.");
-                Set(outcome, "Button events", () => BindButtonEvents(item!, write.ButtonEvents));
+                Set(outcome, "Button events", () => BindButtonEvents(item!, write.ButtonEvents!));
             }
 
             if (write.Text is not null)
@@ -125,7 +125,7 @@ public static class HmiScreenWriter
             if (!IsItem(item, "HmiButton"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "'buttonEvents' is supported only for HMI buttons.");
-            Set(outcome, "Button events", () => BindButtonEvents(item, write.ButtonEvents));
+            Set(outcome, "Button events", () => BindButtonEvents(item, write.ButtonEvents!));
         }
         HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
         return outcome;
