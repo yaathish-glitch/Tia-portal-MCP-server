@@ -181,7 +181,7 @@ and target at its execution turn.
 | `update_alarm` | `alarmKind`, `alarmName` | `newName` and create fields valid for that kind |
 | `delete_alarm` | `alarmKind`, `alarmName` | – |
 | `create_screen` | `screenName` | – |
-| `create_screen_item` | `screenName`, `itemName`, `itemType`, `left`, `top`, `width`, `height` | `text` (required for `button` and `text`), `backgroundColor`, `tagName`, `tagProperty`, `buttonAction`, `buttonEvents` |\n| `update_screen_item` | `screenName`, `itemName`, `tagName` | `tagProperty`, `buttonAction`, `buttonEvents` |
+| `create_screen_item` | `screenName`, `itemName`, `itemType`, `left`, `top`, `width`, `height` | `text` (required for `button` and `text`), `backgroundColor`, `tagName`, `tagProperty`, `buttonAction`, `buttonEvents` |\n| `update_screen_item` | `screenName`, `itemName` | `tagName`, `tagProperty`, `buttonAction`, `buttonEvents` (at least `tagName` or `buttonEvents`) |
 
 `create_screen_item` supports `button`, `rectangle`, `ellipse`, `text` and `ioField`.
 Coordinates are nonnegative pixels; width and height must be positive. Button labels and text-box
@@ -209,8 +209,8 @@ body into an exported handler function. For example:
   "height": 48,
   "text": "Start",
   "buttonEvents": [
-    { "event": "Tapped", "script": "Tags(\\"Motor_Start\\").Write(true);" },
-    { "event": "Released", "script": "Tags(\\"Motor_Start\\").Write(false);" }
+    { "event": "Tapped", "script": "Tags(\"Motor_Start\").Write(true);" },
+    { "event": "Released", "script": "Tags(\"Motor_Start\").Write(false);" }
   ]
 }
 ```
