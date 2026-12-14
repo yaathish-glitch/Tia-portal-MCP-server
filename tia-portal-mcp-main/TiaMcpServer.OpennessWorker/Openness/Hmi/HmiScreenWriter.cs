@@ -395,7 +395,7 @@ public static class HmiScreenWriter
             var tagDynamizationType = AppDomain.CurrentDomain.GetAssemblies()
                 .SelectMany(GetLoadableTypes)
                 .FirstOrDefault(type => type.Name == "TagDynamization"
-                    && type.Namespace?.Contains("HmiUnified", StringComparison.OrdinalIgnoreCase) == true)
+                    && type.Namespace?.IndexOf("HmiUnified", StringComparison.OrdinalIgnoreCase) >= 0)
                 ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The loaded TIA Portal Openness assemblies do not expose the TagDynamization type.");
             dynamization = Invoke(create.MakeGenericMethod(tagDynamizationType), dynamizations, new object[] { propertyName });
