@@ -187,8 +187,11 @@ and target at its execution turn.
 `create_screen_item` supports `button`, `rectangle`, `ellipse`, `text` and `ioField`.
 Coordinates are nonnegative pixels; width and height must be positive. Button labels and text-box
 content are written in the project's first active language. Items can be placed on a screen created
-earlier in the same ordered batch. Button background color is a static HTML color. Tag linking uses
-`ProcessValue` for I/O fields and `Visible` / `Enabled` dynamizations for buttons; the legacy
+earlier in the same ordered batch. Button background color is a static HTML color. For Unified I/O
+fields, an omitted `tagProperty` defaults to `ProcessValue`, which is assigned directly through
+Properties > General > Process value (not through Animations). Explicit `tagProperty: "Visible"`
+or `"Enabled"` requests a tag dynamization for that property; no other I/O-field property is
+implicitly linked. Buttons continue to use `Visible` / `Enabled` tag dynamizations, while the legacy
 `buttonAction` supports `setBit`, `resetBit` and `invertBit`.
 
 For custom button logic, supply `buttonEvents` as an array of `{ "event", "script" }` objects on
