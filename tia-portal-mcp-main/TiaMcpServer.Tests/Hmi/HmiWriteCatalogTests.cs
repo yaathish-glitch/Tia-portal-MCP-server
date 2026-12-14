@@ -277,6 +277,11 @@ public class HmiWriteCatalogTests
         };
         Assert.True(HmiWriteCatalog.ValidateWrite([update]).IsValid);
         Assert.Equal("Released", HmiWriteCatalog.ToWorkerRequest(update).ButtonEvents![1].Event);
+        var emptyUpdate = new HmiWriteOperationRequest
+        {
+            OperationId = "empty", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Start",
+        };
+        Assert.False(HmiWriteCatalog.ValidateWrite([emptyUpdate]).IsValid);
     }
 
     [Fact]
