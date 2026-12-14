@@ -28,8 +28,8 @@ public static class HmiWriteCatalog
         ["update_alarm"] = Op("alarmKind alarmName", "newName triggerTag condition conditionValue alarmClass priority eventText infoText bitNumber triggerMode"),
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
-        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor tagName tagProperty buttonAction"),
-        ["update_screen_item"] = Op("screenName itemName tagName", "tagProperty buttonAction"),
+        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor tagName tagProperty buttonAction buttonEvents"),
+        ["update_screen_item"] = Op("screenName itemName tagName", "tagProperty buttonAction buttonEvents"),
     };
 
     private static readonly (string Name, Func<HmiWriteOperationRequest, object?> Get)[] Fields =
@@ -48,6 +48,7 @@ public static class HmiWriteCatalog
         ("tagProperty", r => r.TagProperty),
         ("tagName", r => r.TagName),
         ("buttonAction", r => r.ButtonAction),
+        ("buttonEvents", r => r.ButtonEvents),
         ("newName", r => r.NewName),
         ("connection", r => r.Connection),
         ("plcTag", r => r.PlcTag),
@@ -112,6 +113,29 @@ public static class HmiWriteCatalog
                 if (r.TagName is not null && r.ItemType is not ("button" or "ioField")) Error("'tagName' is currently supported only for button and ioField items.");
                 if (r.ItemType == "ioField" && r.TagName is not null && r.TagProperty is not (null or "ProcessValue")) Error("ioField tag bindings must use tagProperty 'ProcessValue'.");
                 if (r.ButtonAction is not null && r.ItemType != "button") Error("'buttonAction' is supported only for button items.");
+            }
+            if (r.ButtonEvents is not null)
+            {
+                if (r.Operation is not ("create_screen_item" or "update_screen_item"))
+                    Error("'buttonEvents' is valid only for screen-item operations.");
+                if (r.Operation == "create_screen_item" && r.ItemType != "button")
+                    Error("'buttonEvents' is supported only for button items.");
+                if (r.ButtonEvents.Count == 0 || r.ButtonEvents.Count > 32)
+                    Error("'buttonEvents' must contain between 1 and 32 event handlers.");
+                var eventNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var handler in r.ButtonEvents)
+                {
+                    if (handler is null || string.IsNullOrWhiteSpace(handler.Event))
+                    { Error("'buttonEvents' entries require a nonblank event."); continue; }
+                    if (string.IsNullOrWhiteSpace(handler.Script))
+                        Error("'buttonEvents' entries require a nonblank script body.");
+                    if (handler.Script?.Length > 32768)
+                        Error("'buttonEvents' script bodies must not exceed 32768 characters.");
+                    if (!eventNames.Add(handler.Event))
+                        Error("'buttonEvents' cannot contain duplicate event names.");
+                }
+                if (r.ButtonAction is not null)
+                    Error("'buttonEvents' cannot be combined with 'buttonAction'.");
             }
             if (r.Operation is "create_screen_item" or "update_screen_item")
             {
@@ -223,6 +247,7 @@ public static class HmiWriteCatalog
             TagProperty = r.TagProperty,
             TagName = r.TagName,
             ButtonAction = r.ButtonAction,
+            ButtonEvents = r.ButtonEvents?.Select(e => new HmiButtonEventInfo { Event = e.Event, Script = e.Script }).ToList(),
             NewName = r.NewName,
             Connection = r.Connection,
             PlcTag = r.PlcTag,
