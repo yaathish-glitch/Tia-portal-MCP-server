@@ -255,6 +255,30 @@ public class HmiWriteCatalogTests
         }
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("ProcessValue", true)]
+    [InlineData("Visible", true)]
+    [InlineData("Enabled", true)]
+    [InlineData("BackColor", false)]
+    public void IoFieldTagProperties_SeparateProcessValueFromExplicitDynamizations(string? property, bool valid)
+    {
+        var create = new HmiWriteOperationRequest
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Level",
+            ItemType = "ioField", Left = 10, Top = 10, Width = 120, Height = 32,
+            TagName = "LevelTag", TagProperty = property,
+        };
+        var update = new HmiWriteOperationRequest
+        {
+            OperationId = "update", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Level",
+            TagName = "LevelTag", TagProperty = property,
+        };
+
+        Assert.Equal(valid, HmiWriteCatalog.ValidateWrite([create]).IsValid);
+        Assert.Equal(valid, HmiWriteCatalog.ValidateWrite([update]).IsValid);
+    }
+
     [Fact]
     public void ButtonEvents_AreAcceptedForButtonCreateAndUpdate()
     {
