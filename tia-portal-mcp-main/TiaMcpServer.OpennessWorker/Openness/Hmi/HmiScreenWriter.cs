@@ -301,8 +301,21 @@ public static class HmiScreenWriter
                     || requested.Equals("ConnectionStatus", StringComparison.OrdinalIgnoreCase))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         $"'{requested}' is a read-only quality/status value and cannot be tag-dynamized.");
-                Set(outcome, $"{requested} tag dynamization",
-                    () => BindTag(software, item, change.TagName!, attribute));
+                if (change.BitNumber is null || change.ValueWhenBitOff is null || change.ValueWhenBitOn is null)
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        $"Single-bit dynamization for '{requested}' requires bitNumber, valueWhenBitOff, and valueWhenBitOn.");
+                if (change.BitNumber < 0 || change.BitNumber > 63)
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        $"Single-bit dynamization bitNumber for '{requested}' must be between 0 and 63.");
+                if (supportedBooleanProperty(attribute, info) == false)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"Single-bit mapping for '{requested}' requires a Boolean engineering property.");
+                Set(outcome, $"{requested} single-bit tag dynamization", () =>
+                {
+                    BindTag(software, item, change.TagName!, attribute);
+                    ConfigureSingleBitMapping(item, attribute, change.BitNumber.Value,
+                        change.ValueWhenBitOff.Value, change.ValueWhenBitOn.Value);
+                });
                 continue;
             }
 
@@ -342,6 +355,98 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                     $"TIA Portal did not retain '{requested}'. Requested '{value}', read back '{actual}'.");
         }
+    }
+
+    private static bool? supportedBooleanProperty(string attribute, object info)
+    {
+        var supportedTypes = info.GetType().GetProperty("SupportedTypes")?.GetValue(info) as System.Collections.IEnumerable;
+        var types = supportedTypes?.Cast<object>().OfType<Type>().ToArray();
+        if (types is null || types.Length == 0) return null;
+        return types.Any(type => type == typeof(bool));
+    }
+
+    /// <summary>Configures the Siemens TagDynamization value converter with the documented Singlebit mapping table.</summary>
+    private static void ConfigureSingleBitMapping(HmiScreenItemBase item, string propertyName, int bitNumber,
+        bool valueWhenOff, bool valueWhenOn)
+    {
+        var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The screen item does not expose Unified dynamizations.");
+        var tagDynamization = ((System.Collections.IEnumerable)dynamizations).Cast<object>().FirstOrDefault(candidate =>
+            string.Equals(candidate.GetType().GetProperty("PropertyName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(candidate)?.ToString(),
+                propertyName, StringComparison.OrdinalIgnoreCase));
+        if (tagDynamization is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"TIA Portal did not create a tag dynamization for '{propertyName}'.");
+
+        var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"Tag dynamization for '{propertyName}' does not expose ValueConverter.");
+        var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"Tag dynamization for '{propertyName}' does not expose MappingTable.");
+
+        var conditionProperty = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public);
+        if (conditionProperty?.CanWrite != true || !conditionProperty.PropertyType.IsEnum)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose a writable MappingTable.ConditionType enum.");
+        var singleBitCondition = Enum.GetNames(conditionProperty.PropertyType)
+            .FirstOrDefault(name => string.Equals(name, "Singlebit", StringComparison.OrdinalIgnoreCase))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose ConditionType.Singlebit.");
+        conditionProperty.SetValue(mappingTable, Enum.Parse(conditionProperty.PropertyType, singleBitCondition));
+
+        var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.Entries.");
+        if (((System.Collections.IEnumerable)entries).Cast<object>().Any())
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"The existing '{propertyName}' mapping table is not empty. Refusing to append duplicate Singlebit entries.");
+
+        var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
+        {
+            if (method.Name != "Create" || method.GetParameters().Length != 1) return false;
+            var parameterType = method.GetParameters()[0].ParameterType;
+            return parameterType.IsEnum && parameterType.Name == "BitDynamizationType";
+        }) ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            "The installed Openness API does not expose MappingTable.Entries.Create(BitDynamizationType).");
+        var bitType = create.GetParameters()[0].ParameterType;
+        var singleBitName = Enum.GetNames(bitType).FirstOrDefault(name => string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose BitDynamizationType.SingleBit.");
+        var created = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                "TIA Portal returned no SingleBit mapping entries.");
+
+        var bitMask = 1UL << bitNumber;
+        var offEntry = GetIndexedEntry(created, 0);
+        var onEntry = GetIndexedEntry(created, 1);
+        SetMappingEntryValue(offEntry, "Condition", 0UL);
+        SetMappingEntryValue(offEntry, "Relevant", bitMask);
+        SetMappingEntryValue(offEntry, "Value", valueWhenOff);
+        SetMappingEntryValue(onEntry, "Condition", bitMask);
+        SetMappingEntryValue(onEntry, "Relevant", bitMask);
+        SetMappingEntryValue(onEntry, "Value", valueWhenOn);
+    }
+
+    private static object GetIndexedEntry(object collection, int index)
+    {
+        if (collection is System.Collections.IList list && list.Count > index) return list[index]!;
+        var item = collection.GetType().GetProperty("Item", BindingFlags.Instance | BindingFlags.Public);
+        if (item?.GetValue(collection, new object[] { index }) is { } value) return value;
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"TIA Portal did not return SingleBit mapping entry {index}.");
+    }
+
+    private static void SetMappingEntryValue(object entry, string propertyName, object value)
+    {
+        var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed Openness API does not expose a writable mapping-entry '{propertyName}' property.");
+        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
+        property.SetValue(entry, converted);
     }
 
     private static bool IsItem(object item, string typeName)
