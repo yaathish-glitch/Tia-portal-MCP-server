@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace TiaMcpServer.Contracts.Hmi;
@@ -7,6 +8,15 @@ public sealed class HmiButtonEventInfo
     public string Event { get; set; } = string.Empty;
     /// <summary>JavaScript statements executed when the selected Unified HMI event fires.</summary>
     public string Script { get; set; } = string.Empty;
+}
+
+public sealed class HmiIoFieldPropertyChangeInfo
+{
+    public string Property { get; set; } = string.Empty;
+    public string Mode { get; set; } = "static";
+    public JsonElement? Value { get; set; }
+    public string? DynamizationType { get; set; }
+    public string? TagName { get; set; }
 }
 
 public sealed class HmiWriteRequestInfo
@@ -27,6 +37,7 @@ public sealed class HmiWriteRequestInfo
     public string? TagName { get; set; }
     public string? ButtonAction { get; set; }
     public List<HmiButtonEventInfo>? ButtonEvents { get; set; }
+    public List<HmiIoFieldPropertyChangeInfo>? IoFieldProperties { get; set; }
     public string? NewName { get; set; }
     public string? Connection { get; set; }
     public string? PlcTag { get; set; }
