@@ -17,6 +17,12 @@ public sealed class HmiIoFieldPropertyChangeInfo
     public JsonElement? Value { get; set; }
     public string? DynamizationType { get; set; }
     public string? TagName { get; set; }
+    /// <summary>Zero-based PLC tag bit used by SingleBit tag dynamization.</summary>
+    public int? BitNumber { get; set; }
+    /// <summary>Boolean property value when the selected bit is OFF.</summary>
+    public bool? ValueWhenBitOff { get; set; }
+    /// <summary>Boolean property value when the selected bit is ON.</summary>
+    public bool? ValueWhenBitOn { get; set; }
 }
 
 public sealed class HmiWriteRequestInfo
