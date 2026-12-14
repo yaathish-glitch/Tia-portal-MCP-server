@@ -137,6 +137,8 @@ public static class HmiWriteCatalog
                 if (r.ButtonAction is not null)
                     Error("'buttonEvents' cannot be combined with 'buttonAction'.");
             }
+            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null)
+                Error("An update_screen_item operation requires tagName or buttonEvents.");
             if (r.Operation is "create_screen_item" or "update_screen_item")
             {
                 // Item type is only known to the worker on update, so button/ioField fit is checked there.
