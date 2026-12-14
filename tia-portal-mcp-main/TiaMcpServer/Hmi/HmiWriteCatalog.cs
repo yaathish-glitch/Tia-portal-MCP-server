@@ -111,7 +111,6 @@ public static class HmiWriteCatalog
                 if (r.BackgroundColor is not null && !IsHtmlColor(r.BackgroundColor)) Error("'backgroundColor' must be a named HTML color or a hex color such as #RRGGBB.");
                 if (r.TagProperty is not null && r.ItemType is not ("button" or "ioField")) Error("'tagProperty' is currently supported only for button and ioField items.");
                 if (r.TagName is not null && r.ItemType is not ("button" or "ioField")) Error("'tagName' is currently supported only for button and ioField items.");
-                if (r.ItemType == "ioField" && r.TagName is not null && r.TagProperty is not (null or "ProcessValue")) Error("ioField tag bindings must use tagProperty 'ProcessValue'.");
                 if (r.ButtonAction is not null && r.ItemType != "button") Error("'buttonAction' is supported only for button items.");
             }
             if (r.ButtonEvents is not null)
