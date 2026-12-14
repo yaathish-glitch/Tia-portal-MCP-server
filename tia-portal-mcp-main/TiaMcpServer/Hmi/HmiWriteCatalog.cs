@@ -28,8 +28,8 @@ public static class HmiWriteCatalog
         ["update_alarm"] = Op("alarmKind alarmName", "newName triggerTag condition conditionValue alarmClass priority eventText infoText bitNumber triggerMode"),
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
-        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor tagName tagProperty buttonAction buttonEvents"),
-        ["update_screen_item"] = Op("screenName itemName", "tagName tagProperty buttonAction buttonEvents"),
+        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["update_screen_item"] = Op("screenName itemName", "tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
     };
 
     private static readonly (string Name, Func<HmiWriteOperationRequest, object?> Get)[] Fields =
@@ -49,6 +49,7 @@ public static class HmiWriteCatalog
         ("tagName", r => r.TagName),
         ("buttonAction", r => r.ButtonAction),
         ("buttonEvents", r => r.ButtonEvents),
+        ("ioFieldProperties", r => r.IoFieldProperties),
         ("newName", r => r.NewName),
         ("connection", r => r.Connection),
         ("plcTag", r => r.PlcTag),
@@ -136,13 +137,30 @@ public static class HmiWriteCatalog
                 if (r.ButtonAction is not null)
                     Error("'buttonEvents' cannot be combined with 'buttonAction'.");
             }
-            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null)
-                Error("An update_screen_item operation requires tagName or buttonEvents.");
+            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null && r.IoFieldProperties is null)
+                Error("An update_screen_item operation requires tagName, buttonEvents, or ioFieldProperties.");
+            if (r.IoFieldProperties is { } propertyChanges)
+            {
+                if (r.Operation is not ("create_screen_item" or "update_screen_item")) Error("'ioFieldProperties' is valid only for screen-item operations.");
+                if (r.Operation == "create_screen_item" && r.ItemType != "ioField") Error("'ioFieldProperties' is supported only for ioField items.");
+                if (propertyChanges.Count == 0 || propertyChanges.Count > 64) Error("'ioFieldProperties' must contain between 1 and 64 entries.");
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var change in propertyChanges)
+                {
+                    if (change is null || string.IsNullOrWhiteSpace(change.Property)) { Error("Each ioFieldProperties entry requires property."); continue; }
+                    if (!names.Add(change.Property)) Error("'ioFieldProperties' cannot contain duplicate properties.");
+                    if (change.Mode is not ("static" or "dynamization")) Error("ioFieldProperties mode must be static or dynamization.");
+                    if (change.Mode == "static" && (change.Value is null || change.Value.Value.ValueKind == JsonValueKind.Undefined)) Error($"Static property '{change.Property}' requires value.");
+                    if (change.Mode == "dynamization" && (change.DynamizationType != "tag" || string.IsNullOrWhiteSpace(change.TagName))) Error($"Dynamization for '{change.Property}' currently requires type tag and tagName.");
+                    if (change.Mode == "static" && (change.TagName is not null || change.DynamizationType is not null)) Error($"Static property '{change.Property}' cannot include dynamization fields.");
+                }
+            }
             if (r.Operation is "create_screen_item" or "update_screen_item")
             {
                 // Item type is only known to the worker on update, so button/ioField fit is checked there.
                 if (r.TagProperty is not null && r.TagName is null) Error("'tagProperty' requires 'tagName'.");
                 if (r.TagName is not null && r.TagProperty is not (null or "Visible" or "Enabled" or "ProcessValue")) Error("'tagProperty' must be Visible, Enabled, or ProcessValue.");
+                if (r.IoFieldProperties is not null && (r.TagName is not null || r.ButtonEvents is not null || r.ButtonAction is not null)) Error("'ioFieldProperties' cannot be combined with legacy tagName, buttonEvents, or buttonAction in the same operation.");
                 if (r.ButtonAction is not null)
                 {
                     if (r.ButtonAction is not ("setBit" or "resetBit" or "invertBit")) Error("'buttonAction' must be setBit, resetBit, or invertBit.");
@@ -249,6 +267,7 @@ public static class HmiWriteCatalog
             TagName = r.TagName,
             ButtonAction = r.ButtonAction,
             ButtonEvents = r.ButtonEvents?.Select(e => new HmiButtonEventInfo { Event = e.Event, Script = e.Script }).ToList(),
+            IoFieldProperties = r.IoFieldProperties,
             NewName = r.NewName,
             Connection = r.Connection,
             PlcTag = r.PlcTag,
