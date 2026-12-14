@@ -245,23 +245,21 @@ public static class HmiScreenWriter
             return;
         }
         var propertyName = write.TagProperty ?? (isIoField ? "ProcessValue" : "Visible");
-        if (isIoField && propertyName != "ProcessValue")
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "IO field tag bindings must use tagProperty 'ProcessValue'.");
         if (isButton && propertyName == "ProcessValue")
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
-        if (isIoField)
+        if (isIoField && propertyName == "ProcessValue")
         {
-            // In WinCC Unified, the IO field's ProcessValue is a direct screen-item
-            // property in Properties > General. It is not an animation/dynamization
-            // collection entry. Openness exposes ProcessValue as a writable string
-            // containing the HMI tag name.
+            // WinCC Unified IOField.ProcessValue is the direct General > Process value
+            // property. It must not be created as an Animations/Dynamization binding.
             var tag = HmiTagLookup.FindUnique(software, write.TagName!, describe: true);
             Set(outcome, "Process value", () => ((IEngineeringObject)item).SetAttribute("ProcessValue", tag.Name));
             return;
         }
-        Set(outcome, $"Tag: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
+        if (isIoField && propertyName is not ("Visible" or "Enabled"))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "IO field tag dynamizations currently support only explicitly requested 'Visible' or 'Enabled' properties.");
+        Set(outcome, $"Tag dynamization: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
     }
 
     /// <summary>Creates or replaces the requested Unified HMI event handlers and their JavaScript bodies.</summary>
@@ -383,21 +381,43 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"Screen item type '{item.GetType().Name}' does not expose tag dynamizations.");
         var create = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .FirstOrDefault(method => method.Name == "Create" && method.GetParameters().Length == 1
-                && method.GetParameters()[0].ParameterType == typeof(string))
+            .FirstOrDefault(method => method.Name == "Create" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType == typeof(string))
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose Dynamizations.Create(string).");
+                "The loaded TIA Portal Openness API does not expose Dynamizations.Create<TagDynamization>(string).");
         var find = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
             .FirstOrDefault(method => method.Name == "Find" && method.GetParameters().Length == 1
                 && method.GetParameters()[0].ParameterType == typeof(string));
         // Re-binding an existing property reuses its dynamization instead of failing on a duplicate Create.
-        var dynamization = find?.Invoke(dynamizations, new object[] { propertyName })
-            ?? Invoke(create, dynamizations, new object[] { propertyName });
+        var dynamization = find?.Invoke(dynamizations, new object[] { propertyName });
+        if (dynamization is null)
+        {
+            var tagDynamizationType = AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(GetLoadableTypes)
+                .FirstOrDefault(type => type.Name == "TagDynamization"
+                    && type.Namespace?.Contains("HmiUnified", StringComparison.OrdinalIgnoreCase) == true)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The loaded TIA Portal Openness assemblies do not expose the TagDynamization type.");
+            dynamization = Invoke(create.MakeGenericMethod(tagDynamizationType), dynamizations, new object[] { propertyName });
+        }
         var tagProperty = dynamization.GetType().GetProperty("Tag", BindingFlags.Instance | BindingFlags.Public);
-        if (tagProperty?.CanWrite != true)
+        if (tagProperty?.CanWrite != true || tagProperty.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose a writable tag dynamization Tag property.");
-        tagProperty.SetValue(dynamization, tag);
+                "The loaded TIA Portal Openness API does not expose a writable string Tag property on TagDynamization.");
+        // V21 Openness models TagDynamization.Tag as the HMI tag name (String), not an HmiTag object.
+        tagProperty.SetValue(dynamization, tag.Name);
+    }
+
+    private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException exception)
+        {
+            return exception.Types.OfType<Type>();
+        }
     }
 
     private static object Invoke(MethodInfo method, object target, object[] arguments)
