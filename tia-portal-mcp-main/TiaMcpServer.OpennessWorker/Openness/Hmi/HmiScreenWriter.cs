@@ -202,6 +202,8 @@ public static class HmiScreenWriter
             .ToArray();
         return chars.Length == 0 ? "_" : new string(chars);
     }
+    private static readonly string[] PressEventNames = { "Tapped", "Press", "Pressed", "Down", "Activated", "Click" };
+
     /// <summary>
     /// Writes a press event handler script (set, reset or invert a Bool tag) through reflection, because the
     /// event handler API differs between Openness versions. Reuses an existing handler for the same event.
