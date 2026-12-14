@@ -80,6 +80,14 @@ public static class HmiScreenWriter
             if (write.TagName is not null)
                 ApplyTag(outcome, software, item!, write);
 
+            if (write.ButtonEvents is not null)
+            {
+                if (!IsItem(item!, "HmiButton"))
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        "'buttonEvents' is supported only for HMI buttons.");
+                Set(outcome, "Button events", () => BindButtonEvents(item!, write.ButtonEvents));
+            }
+
             if (write.Text is not null)
             {
                 var textProperty = item!.GetType().GetProperty("Text", BindingFlags.Instance | BindingFlags.Public);
@@ -112,6 +120,13 @@ public static class HmiScreenWriter
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
+        if (write.ButtonEvents is not null)
+        {
+            if (!IsItem(item, "HmiButton"))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "'buttonEvents' is supported only for HMI buttons.");
+            Set(outcome, "Button events", () => BindButtonEvents(item, write.ButtonEvents));
+        }
         HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
         return outcome;
     }
@@ -147,6 +162,150 @@ public static class HmiScreenWriter
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
         Set(outcome, $"Tag: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
+    }
+
+    /// <summary>Creates or replaces the requested Unified HMI event handlers and their JavaScript bodies.</summary>
+    private static void BindButtonEvents(HmiScreenItemBase item, IReadOnlyList<HmiButtonEventInfo> requested)
+    {
+        var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers on HmiButton.");
+        var create = handlers.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && !method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType.IsEnum)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers.Create(<event type>).");
+        var eventType = create.GetParameters()[0].ParameterType;
+        var available = Enum.GetNames(eventType);
+        foreach (var entry in requested)
+        {
+            var eventName = available.FirstOrDefault(name => string.Equals(name, entry.Event, StringComparison.OrdinalIgnoreCase))
+                ?? throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Unknown button event '{entry.Event}'. Available events: {string.Join(", ", available)}.");
+            var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(handler =>
+                string.Equals(handler.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)?.ToString(),
+                    eventName, StringComparison.OrdinalIgnoreCase));
+            var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
+            var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
+            if (script?.CanWrite != true || script.PropertyType != typeof(string))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
+            var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
+            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{entry.Script}\\n}}");
+        }
+    }
+
+    private static string JavaScriptIdentifier(string value)
+    {
+        var chars = value.Select((c, i) => (c, i))
+            .Select(x => (char.IsLetterOrDigit(x.c) || x.c is '_' or '
+
+    /// <summary>
+    /// Writes a press event handler script (set, reset or invert a Bool tag) through reflection, because the
+    /// event handler API differs between Openness versions. Reuses an existing handler for the same event.
+    /// </summary>
+    private static void BindButtonAction(HmiSoftware software, HmiScreenItemBase item, string tagName, string action)
+    {
+        var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
+        var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers on HmiButton.");
+        var create = handlers.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && !method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType.IsEnum)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers.Create(<event type>).");
+        var eventType = create.GetParameters()[0].ParameterType;
+        var available = Enum.GetNames(eventType);
+        var eventName = PressEventNames.Select(c => available.FirstOrDefault(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase)))
+            .FirstOrDefault(n => n is not null)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"No press-like button event was found. Available event types: {string.Join(", ", available)}.");
+
+        var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(h =>
+            string.Equals(h.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(h)?.ToString(),
+                eventName, StringComparison.OrdinalIgnoreCase));
+        var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
+        var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
+        if (script?.CanWrite != true || script.PropertyType != typeof(string))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
+        script.SetValue(handler, ButtonScript(item.Name, eventName, tag.Name, action));
+    }
+
+    private static string ButtonScript(string itemName, string eventName, string tagName, string action)
+    {
+        var tag = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        var body = action switch
+        {
+            "setBit" => $"Tags(\"{tag}\").Write(true);",
+            "resetBit" => $"Tags(\"{tag}\").Write(false);",
+            "invertBit" => $"const tag = Tags(\"{tag}\");\n    tag.Read();\n    tag.Write(!tag.Value);",
+            _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit, resetBit, or invertBit."),
+        };
+        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\n    {body}\n}}";
+    }
+
+    private static HmiScreen CreateScreenNative(HmiScreenComposition screens, string name)
+    {
+        var create = typeof(HmiScreenComposition).GetMethod("Create", new[] { typeof(string) })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose HmiScreenComposition.Create(string).");
+        return (HmiScreen)Invoke(create, screens, new object[] { name });
+    }
+
+    private static HmiScreenItemBase CreateItemNative(HmiScreenItemBaseComposition items, Type itemType, string name)
+    {
+        var create = typeof(HmiScreenItemBaseComposition).GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType == typeof(string))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose HmiScreenItemBaseComposition.Create<T>(string).");
+        return (HmiScreenItemBase)Invoke(create.MakeGenericMethod(itemType), items, new object[] { name });
+    }
+
+    private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
+    {
+        var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
+        var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"Screen item type '{item.GetType().Name}' does not expose tag dynamizations.");
+        var create = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType == typeof(string))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose Dynamizations.Create(string).");
+        var find = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Find" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType == typeof(string));
+        // Re-binding an existing property reuses its dynamization instead of failing on a duplicate Create.
+        var dynamization = find?.Invoke(dynamizations, new object[] { propertyName })
+            ?? Invoke(create, dynamizations, new object[] { propertyName });
+        var tagProperty = dynamization.GetType().GetProperty("Tag", BindingFlags.Instance | BindingFlags.Public);
+        if (tagProperty?.CanWrite != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose a writable tag dynamization Tag property.");
+        tagProperty.SetValue(dynamization, tag);
+    }
+
+    private static object Invoke(MethodInfo method, object target, object[] arguments)
+    {
+        try
+        {
+            return method.Invoke(target, arguments)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                    $"TIA Portal returned no object from '{method.Name}'.");
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
+    }
+}
+) && (x.i != 0 || !char.IsDigit(x.c)) ? x.c : '_')
+            .ToArray();
+        return chars.Length == 0 ? "_" : new string(chars);
     }
 
     private static readonly string[] PressEventNames = { "Tapped", "Press", "Pressed", "Down", "Activated", "Click" };
