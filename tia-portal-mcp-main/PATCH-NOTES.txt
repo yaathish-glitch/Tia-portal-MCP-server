@@ -1,0 +1,5 @@
+HMI screen creation feature patch
+
+Apply by extracting this archive into the root of the tia-portal-mcp-main checkout and allowing the listed files to be overwritten. The archive contains only changed source, tests, and documentation files; it excludes build output.
+
+The code was built against the repository reference stubs. No live TIA Portal mutation was performed.

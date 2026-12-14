@@ -1,0 +1,256 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Drawing;
+using Siemens.Engineering;
+using Siemens.Engineering.HmiUnified;
+using Siemens.Engineering.HmiUnified.UI.Base;
+using Siemens.Engineering.HmiUnified.UI.Screens;
+using TiaMcpServer.Contracts.Hmi;
+using TiaMcpServer.Contracts.Worker;
+using TiaMcpServer.OpennessWorker.Worker;
+using static TiaMcpServer.OpennessWorker.Openness.Hmi.HmiWriteRun;
+
+namespace TiaMcpServer.OpennessWorker.Openness.Hmi;
+
+/// <summary>Creates Unified screens and positioned screen items through the native Openness compositions.</summary>
+public static class HmiScreenWriter
+{
+    private static readonly IReadOnlyDictionary<string, string> ItemTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["button"] = "Siemens.Engineering.HmiUnified.ModernUI.Base.HmiButton",
+        ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiRectangle",
+        ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiEllipse",
+        ["text"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiTextBox",
+        ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
+    };
+
+    public static HmiWriteOutcomeInfo CreateScreen(HmiSoftware software, HmiWriteRequestInfo write)
+    {
+        var outcome = HmiWriteExecutionScope.StartOutcome(write.ScreenName!);
+        try
+        {
+            HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.Screen, null, write.ScreenName);
+            HmiScreen? screen = null;
+            Set(outcome, "Create", () => screen = CreateScreenNative(software.Screens, write.ScreenName!));
+            HmiWriteExecutionScope.ObserveResultingName(() => screen!.Name);
+            return outcome;
+        }
+        catch (EngineeringException ex) { throw Failure(ex, outcome); }
+    }
+
+    public static HmiWriteOutcomeInfo CreateItem(ProjectBase project, HmiSoftware software, HmiWriteRequestInfo write)
+    {
+        var outcome = HmiWriteExecutionScope.StartOutcome(write.ItemName!);
+        try
+        {
+            var matches = HmiScreenReader.NamedScreens(software)
+                .Where(s => string.Equals(s.Name, write.ScreenName, StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToArray();
+            if (matches.Length == 0)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen '{write.ScreenName}' was not found.");
+            if (matches.Length > 1)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screens are named '{write.ScreenName}'.");
+
+            var screen = (HmiScreen)matches[0].Item;
+            HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
+            var fullName = ItemTypes[write.ItemType!];
+            var type = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t is not null)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"TIA Portal does not expose screen item type '{write.ItemType}' in the loaded Openness assemblies.");
+            HmiScreenItemBase? item = null;
+            Set(outcome, "Create", () => item = CreateItemNative(screen.ScreenItems, type, write.ItemName!));
+            Set(outcome, "Left", () => ((IEngineeringObject)item!).SetAttribute("Left", write.Left!.Value));
+            Set(outcome, "Top", () => ((IEngineeringObject)item!).SetAttribute("Top", write.Top!.Value));
+            Set(outcome, "Width", () => ((IEngineeringObject)item!).SetAttribute("Width", checked((uint)write.Width!.Value)));
+            Set(outcome, "Height", () => ((IEngineeringObject)item!).SetAttribute("Height", checked((uint)write.Height!.Value)));
+
+            if (write.BackgroundColor is not null)
+            {
+                if (write.ItemType != "button")
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        "Background color is currently supported only for HMI buttons.");
+                var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
+                var backColor = item!.GetType().GetProperty("BackColor", BindingFlags.Instance | BindingFlags.Public);
+                if (backColor?.CanWrite != true)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        "The loaded TIA Portal Openness API does not expose writable HmiButton.BackColor (WinCC Unified Background - color).");
+                Set(outcome, "Background - color", () => backColor.SetValue(item, backgroundColor));
+            }
+
+            if (write.TagName is not null)
+                ApplyTag(outcome, software, item!, write);
+
+            if (write.Text is not null)
+            {
+                var textProperty = item!.GetType().GetProperty("Text", BindingFlags.Instance | BindingFlags.Public);
+                if (textProperty?.GetValue(item) is not MultilingualText text)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"Screen item type '{write.ItemType}' does not expose editable text through Openness.");
+                var language = HmiTextMapper.ProjectCultures(project).FirstOrDefault()
+                    ?? throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, "The project has no active HMI text language.");
+                HmiTextMapper.RequireProjectLanguage(project, language);
+                Set(outcome, "Text", () => HmiTextMapper.Write(text, new[] { new HmiText(language, write.Text) }));
+            }
+
+            HmiWriteExecutionScope.ObserveResultingName(() => item!.Name);
+            return outcome;
+        }
+        catch (Exception ex) when (ex is EngineeringException or WorkerOperationException)
+        {
+            throw Failure(ex, outcome);
+        }
+    }
+
+    public static HmiWriteOutcomeInfo UpdateItem(ProjectBase project, HmiSoftware software, HmiWriteRequestInfo write)
+    {
+        var outcome = HmiWriteExecutionScope.StartOutcome(write.ItemName!);
+        var match = HmiScreenReader.NamedScreenItems(software, write.ScreenName!)
+            .Where(x => string.Equals(x.Name, write.ItemName, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (match.Length == 0) throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen item '{write.ItemName}' was not found.");
+        if (match.Length > 1) throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screen items are named '{write.ItemName}'.");
+        var item = (HmiScreenItemBase)match[0].Item;
+        HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
+        if (write.TagName is not null)
+            ApplyTag(outcome, software, item, write);
+        HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
+        return outcome;
+    }
+
+    private static bool IsItem(object item, string typeName)
+    {
+        for (var type = item.GetType(); type is not null; type = type.BaseType)
+            if (type.Name == typeName) return true;
+        return false;
+    }
+
+    /// <summary>Assigns the request's tag to an IO field or button: a property binding, or a button press action.</summary>
+    private static void ApplyTag(HmiWriteOutcomeInfo outcome, HmiSoftware software, HmiScreenItemBase item, HmiWriteRequestInfo write)
+    {
+        var isIoField = IsItem(item, "HmiIOField");
+        var isButton = IsItem(item, "HmiButton");
+        if (!isIoField && !isButton)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"Tag assignment supports only buttons and IO fields, not '{item.GetType().Name}'.");
+        if (write.ButtonAction is not null)
+        {
+            if (!isButton)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "'buttonAction' is supported only for HMI buttons.");
+            Set(outcome, $"Press action: {write.ButtonAction}", () => BindButtonAction(software, item, write.TagName!, write.ButtonAction!));
+            return;
+        }
+        var propertyName = write.TagProperty ?? (isIoField ? "ProcessValue" : "Visible");
+        if (isIoField && propertyName != "ProcessValue")
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "IO field tag bindings must use tagProperty 'ProcessValue'.");
+        if (isButton && propertyName == "ProcessValue")
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
+        Set(outcome, $"Tag: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
+    }
+
+    private static readonly string[] PressEventNames = { "Tapped", "Press", "Pressed", "Down", "Activated", "Click" };
+
+    /// <summary>
+    /// Writes a press event handler script (set, reset or invert a Bool tag) through reflection, because the
+    /// event handler API differs between Openness versions. Reuses an existing handler for the same event.
+    /// </summary>
+    private static void BindButtonAction(HmiSoftware software, HmiScreenItemBase item, string tagName, string action)
+    {
+        var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
+        var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers on HmiButton.");
+        var create = handlers.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && !method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType.IsEnum)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose EventHandlers.Create(<event type>).");
+        var eventType = create.GetParameters()[0].ParameterType;
+        var available = Enum.GetNames(eventType);
+        var eventName = PressEventNames.Select(c => available.FirstOrDefault(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase)))
+            .FirstOrDefault(n => n is not null)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"No press-like button event was found. Available event types: {string.Join(", ", available)}.");
+
+        var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(h =>
+            string.Equals(h.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(h)?.ToString(),
+                eventName, StringComparison.OrdinalIgnoreCase));
+        var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
+        var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
+        if (script?.CanWrite != true || script.PropertyType != typeof(string))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
+        script.SetValue(handler, ButtonScript(item.Name, eventName, tag.Name, action));
+    }
+
+    private static string ButtonScript(string itemName, string eventName, string tagName, string action)
+    {
+        var tag = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        var body = action switch
+        {
+            "setBit" => $"Tags(\"{tag}\").Write(true);",
+            "resetBit" => $"Tags(\"{tag}\").Write(false);",
+            "invertBit" => $"const tag = Tags(\"{tag}\");\n    tag.Read();\n    tag.Write(!tag.Value);",
+            _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit, resetBit, or invertBit."),
+        };
+        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\n    {body}\n}}";
+    }
+
+    private static HmiScreen CreateScreenNative(HmiScreenComposition screens, string name)
+    {
+        var create = typeof(HmiScreenComposition).GetMethod("Create", new[] { typeof(string) })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose HmiScreenComposition.Create(string).");
+        return (HmiScreen)Invoke(create, screens, new object[] { name });
+    }
+
+    private static HmiScreenItemBase CreateItemNative(HmiScreenItemBaseComposition items, Type itemType, string name)
+    {
+        var create = typeof(HmiScreenItemBaseComposition).GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType == typeof(string))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose HmiScreenItemBaseComposition.Create<T>(string).");
+        return (HmiScreenItemBase)Invoke(create.MakeGenericMethod(itemType), items, new object[] { name });
+    }
+
+    private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
+    {
+        var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
+        var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"Screen item type '{item.GetType().Name}' does not expose tag dynamizations.");
+        var create = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Create" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType == typeof(string))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose Dynamizations.Create(string).");
+        var find = dynamizations.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Find" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType == typeof(string));
+        // Re-binding an existing property reuses its dynamization instead of failing on a duplicate Create.
+        var dynamization = find?.Invoke(dynamizations, new object[] { propertyName })
+            ?? Invoke(create, dynamizations, new object[] { propertyName });
+        var tagProperty = dynamization.GetType().GetProperty("Tag", BindingFlags.Instance | BindingFlags.Public);
+        if (tagProperty?.CanWrite != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose a writable tag dynamization Tag property.");
+        tagProperty.SetValue(dynamization, tag);
+    }
+
+    private static object Invoke(MethodInfo method, object target, object[] arguments)
+    {
+        try
+        {
+            return method.Invoke(target, arguments)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                    $"TIA Portal returned no object from '{method.Name}'.");
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
+    }
+}

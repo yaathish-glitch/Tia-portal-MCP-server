@@ -1,0 +1,1 @@
+Extract this archive over the root of C:\Users\keystonev21\Documents\tia-portal-mcp-main and replace HmiScreenWriter.cs. Then rerun dotnet build TiaMcpServer.slnx -m:1. The replacement uses reflection to call the Siemens screen composition Create APIs and unwraps native exceptions.
