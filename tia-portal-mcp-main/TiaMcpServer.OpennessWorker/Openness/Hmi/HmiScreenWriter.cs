@@ -251,6 +251,16 @@ public static class HmiScreenWriter
         if (isButton && propertyName == "ProcessValue")
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Buttons support tagProperty Visible or Enabled; use buttonAction to drive a tag from a press.");
+        if (isIoField)
+        {
+            // In WinCC Unified, the IO field's ProcessValue is a direct screen-item
+            // property in Properties > General. It is not an animation/dynamization
+            // collection entry. Openness exposes ProcessValue as a writable string
+            // containing the HMI tag name.
+            var tag = HmiTagLookup.FindUnique(software, write.TagName!, describe: true);
+            Set(outcome, "Process value", () => ((IEngineeringObject)item).SetAttribute("ProcessValue", tag.Name));
+            return;
+        }
         Set(outcome, $"Tag: {propertyName}", () => BindTag(software, item, write.TagName!, propertyName));
     }
 
