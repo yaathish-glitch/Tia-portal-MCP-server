@@ -10,6 +10,14 @@ public sealed class HmiButtonEventInfo
     public string Script { get; set; } = string.Empty;
 }
 
+public sealed class HmiButtonBackgroundDynamizationInfo
+{
+    public string TagName { get; set; } = string.Empty;
+    public int BitNumber { get; set; } = 0;
+    public string ColorWhenBitOff { get; set; } = string.Empty;
+    public string ColorWhenBitOn { get; set; } = string.Empty;
+}
+
 public sealed class HmiIoFieldPropertyChangeInfo
 {
     public string Property { get; set; } = string.Empty;
@@ -39,6 +47,7 @@ public sealed class HmiWriteRequestInfo
     public int? Height { get; set; }
     public string? Text { get; set; }
     public string? BackgroundColor { get; set; }
+    public HmiButtonBackgroundDynamizationInfo? ButtonBackgroundDynamization { get; set; }
     public string? TagProperty { get; set; }
     public string? TagName { get; set; }
     public string? ButtonAction { get; set; }
