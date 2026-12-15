@@ -884,32 +884,41 @@ public static class HmiScreenWriter
         var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose MappingTable.Entries.");
-        if (((System.Collections.IEnumerable)entries).Cast<object>().Any())
-            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                "The button already has background-color mapping entries. Refusing to append duplicate Singlebit entries.");
+        var entryList = ((System.Collections.IEnumerable)entries).Cast<object>().ToList();
+        if (entryList.Count == 0)
+        {
+            var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
+                method.Name == "Create" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType.IsEnum
+                && method.GetParameters()[0].ParameterType.Name == "BitDynamizationType")
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The installed Openness API does not expose MappingTable.Entries.Create(BitDynamizationType).");
+            var bitType = create.GetParameters()[0].ParameterType;
+            var singleBitName = Enum.GetNames(bitType).FirstOrDefault(name =>
+                string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The installed Openness API does not expose BitDynamizationType.SingleBit.");
+            _ = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) });
+            entryList = ((System.Collections.IEnumerable)entries).Cast<object>().ToList();
+        }
 
-        var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
-            method.Name == "Create" && method.GetParameters().Length == 1
-            && method.GetParameters()[0].ParameterType.IsEnum
-            && method.GetParameters()[0].ParameterType.Name == "BitDynamizationType")
-            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose MappingTable.Entries.Create(BitDynamizationType).");
-        var bitType = create.GetParameters()[0].ParameterType;
-        var singleBitName = Enum.GetNames(bitType).FirstOrDefault(name =>
-            string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
-            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose BitDynamizationType.SingleBit.");
-        var created = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
-            ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
-                "TIA Portal returned no button SingleBit mapping entries.");
+        // TIA may create the two default SingleBit rows as soon as the dynamization
+        // is added. Reuse those rows and overwrite their values; do not treat them as
+        // duplicate user configuration or attempt to append a second pair.
+        if (entryList.Count != 2)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"The button SingleBit mapping contains {entryList.Count} entries; exactly two are required. " +
+                "The existing table was left unchanged.");
 
         var mask = 1UL << bitNumber;
-        SetMappingEntryValue(GetIndexedEntry(created, 0), "Condition", 0UL);
-        SetMappingEntryValue(GetIndexedEntry(created, 0), "Relevant", mask);
-        SetButtonColorMappingValue(GetIndexedEntry(created, 0), colorWhenOff);
-        SetMappingEntryValue(GetIndexedEntry(created, 1), "Condition", mask);
-        SetMappingEntryValue(GetIndexedEntry(created, 1), "Relevant", mask);
-        SetButtonColorMappingValue(GetIndexedEntry(created, 1), colorWhenOn);
+        var offEntry = entryList[0];
+        var onEntry = entryList[1];
+        SetMappingEntryValue(offEntry, "Condition", 0UL);
+        SetMappingEntryValue(offEntry, "Relevant", mask);
+        SetButtonColorMappingValue(offEntry, colorWhenOff);
+        SetMappingEntryValue(onEntry, "Condition", mask);
+        SetMappingEntryValue(onEntry, "Relevant", mask);
+        SetButtonColorMappingValue(onEntry, colorWhenOn);
     }
 
     private static void SetButtonColorMappingValue(object entry, Color color)
