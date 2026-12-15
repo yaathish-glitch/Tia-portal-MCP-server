@@ -144,11 +144,7 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screens are named '{write.ScreenName}'.");
 
             var screen = (HmiScreen)matches[0].Item;
-            // Update operations must report the existing name as OriginalName so the
-        // host-side HMI execution contract can verify that the mutation targeted the
-        // requested screen item (create operations intentionally use a null original name).
-        HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
-            () => item.Name, write.ItemName, containerName: write.ScreenName);
+            HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
             var fullName = ItemTypes[write.ItemType!];
             var type = ResolveScreenItemType(write.ItemType!, fullName);
             HmiScreenItemBase? item = null;
@@ -220,7 +216,10 @@ public static class HmiScreenWriter
         if (match.Length == 0) throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen item '{write.ItemName}' was not found on screen '{write.ScreenName}'.");
         if (match.Length > 1) throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screen items are named '{write.ItemName}' on screen '{write.ScreenName}'.");
         var item = (HmiScreenItemBase)match[0].Item;
-        HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
+        // Update operations report the existing name as OriginalName so the host-side
+        // execution contract can verify the exact screen item targeted by the mutation.
+        HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
+            () => item.Name, write.ItemName, containerName: write.ScreenName);
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
         if (write.IoFieldProperties is not null)
