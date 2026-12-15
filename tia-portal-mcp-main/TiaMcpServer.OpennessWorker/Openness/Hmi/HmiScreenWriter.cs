@@ -270,6 +270,23 @@ public static class HmiScreenWriter
                     "'buttonEvents' is supported only for HMI buttons.");
             Set(outcome, "Button events", () => BindButtonEvents(item, write.ButtonEvents!));
         }
+        // Button label updates are deliberately button-only. This does not use or alter
+        // the I/O-field property mapping path.
+        if (write.Text is not null)
+        {
+            if (!IsItem(item, "HmiButton"))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "'text' updates are currently supported only for HMI buttons.");
+            var textProperty = item.GetType().GetProperty("Text", BindingFlags.Instance | BindingFlags.Public);
+            if (textProperty?.GetValue(item) is not MultilingualText text)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The loaded TIA Portal Openness API does not expose editable button text.");
+            var language = HmiTextMapper.ProjectCultures(project).FirstOrDefault()
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                    "The project has no active HMI text language.");
+            HmiTextMapper.RequireProjectLanguage(project, language);
+            Set(outcome, "Button text", () => HmiTextMapper.Write(text, new[] { new HmiText(language, write.Text) }));
+        }
         HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
         return outcome;
     }
