@@ -837,6 +837,10 @@ public static class HmiScreenWriter
                 "Button background dynamization requires an HmiButton.");
 
         var tag = HmiTagLookup.FindUnique(software, request.TagName, describe: true);
+        var dataType = tag.GetType().GetProperty("DataType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tag)?.ToString();
+        if (!string.Equals(dataType, "Bool", StringComparison.OrdinalIgnoreCase))
+            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                $"Button background single-bit dynamization requires a Bool HMI tag; '{request.TagName}' reports data type '{dataType ?? "unknown"}'.");
         // The Unified UI exposes this as the button's alternative background color.
         // Siemens Openness exposes the corresponding button property as AlternateBackgroundColor.
         const string propertyName = "AlternateBackgroundColor";
