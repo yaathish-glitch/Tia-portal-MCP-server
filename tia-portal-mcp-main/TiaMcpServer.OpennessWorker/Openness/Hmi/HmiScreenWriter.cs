@@ -930,10 +930,22 @@ public static class HmiScreenWriter
         if (property?.CanWrite != true || property.PropertyType != typeof(Color))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
+        // Siemens' V21 Openness example writes the mapping entry's Value directly.
+        // Use the engineering attribute API as well, so the change is committed to the
+        // engineering object model rather than relying only on a reflected CLR setter.
+        if (entry is IEngineeringObject engineeringEntry)
+        {
+            engineeringEntry.SetAttribute("Value", color);
+            var engineeringValue = engineeringEntry.GetAttribute("Value");
+            if (engineeringValue is Color storedColor && storedColor.ToArgb() == color.ToArgb())
+                return;
+        }
+
         property.SetValue(entry, color);
-        if (!Equals(property.GetValue(entry), color))
+        var reflectedValue = property.GetValue(entry);
+        if (reflectedValue is not Color actual || actual.ToArgb() != color.ToArgb())
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                "TIA Portal did not retain the requested button background color in the SingleBit mapping Value.");
+                $"TIA Portal did not retain the requested button background color in mapping Value. Requested ARGB: {color.ToArgb()}; read-back: {reflectedValue ?? "null"}.");
     }
 
     private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
