@@ -259,6 +259,19 @@ public static class HmiScreenWriter
         // execution contract can verify the exact screen item targeted by the mutation.
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
             () => item.Name, write.ItemName, containerName: write.ScreenName);
+        // Button background-color updates are isolated from I/O-field property handling.
+        if (write.BackgroundColor is not null)
+        {
+            if (!IsItem(item, "HmiButton"))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "'backgroundColor' updates are currently supported only for HMI buttons.");
+            var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
+            var backColor = item.GetType().GetProperty("BackColor", BindingFlags.Instance | BindingFlags.Public);
+            if (backColor?.CanWrite != true)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The loaded TIA Portal Openness API does not expose writable HmiButton.BackColor (WinCC Unified Background - color).");
+            Set(outcome, "Button background - color", () => backColor.SetValue(item, backgroundColor));
+        }
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
         if (write.IoFieldProperties is not null)
