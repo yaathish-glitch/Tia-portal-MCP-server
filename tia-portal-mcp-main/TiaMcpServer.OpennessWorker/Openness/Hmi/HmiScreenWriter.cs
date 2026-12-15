@@ -243,8 +243,12 @@ public static class HmiScreenWriter
             ["Rotation.Pivot.X"] = "RotationCenterX", ["Rotation.Pivot.Y"] = "RotationCenterY",
             ["Rotation.Pivot.Mode"] = "RotationCenterPlacement",
             ["Tooltip"] = "ToolTipText", ["Visibility"] = "Visible",
-            ["Background.Color"] = "BackColor", ["Foreground.Color"] = "ForeColor",
+            ["Background.Color"] = "BackColor", ["Foreground.Color"] = "ForegroundColor",
             ["Border.Color"] = "BorderColor", ["Border.Width"] = "BorderWidth",
+            ["Mode"] = "IOFieldType", ["Font.Name"] = "Font.Name", ["Font.Size"] = "Font.Size",
+            ["Font.Weight"] = "Font.Weight", ["Font.Italic"] = "Font.Italic",
+            ["Font.Strikethrough"] = "Font.StrikeOut", ["Font.StrikeOut"] = "Font.StrikeOut",
+            ["Font.Underline"] = "Font.Underline",
             ["Focus.ShowVisibility"] = "ShowFocusVisual",
             ["Alignment.Horizontal"] = "HorizontalTextAlignment",
             ["Alignment.Vertical"] = "VerticalTextAlignment",
@@ -288,9 +292,23 @@ public static class HmiScreenWriter
         {
             var requested = change.Property;
             var attribute = IoFieldPropertyAliases.TryGetValue(requested, out var mapped) ? mapped : requested;
+            // Font is a nested HmiFontPart, not a scalar IEngineeringObject attribute.
+            if (attribute.StartsWith("Font.", StringComparison.OrdinalIgnoreCase))
+            {
+                if (change.Mode != "static")
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"Font subproperty '{requested}' does not support this tag-dynamization path.");
+                Set(outcome, requested, () => SetFontPart(item, attribute.Substring("Font.".Length), change.Value));
+                continue;
+            }
+
             if (!attributes.TryGetValue(attribute, out var info))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     $"I/O-field property '{requested}' is not exposed by the installed TIA Portal Openness type '{item.GetType().FullName}'.");
+
+            if (requested.Equals("Authorization", StringComparison.OrdinalIgnoreCase))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "Authorization is read-only for the standard HmiIOField in the documented TIA Portal Openness API. It can be inspected, but this API does not expose a writable authorization property for this object.");
 
             if (change.Mode == "dynamization")
             {
@@ -345,7 +363,7 @@ public static class HmiScreenWriter
             object? value;
             try
             {
-                value = System.Text.Json.JsonSerializer.Deserialize(change.Value.Value.GetRawText(), supportedType);
+                value = ConvertIoFieldValue(change.Value.Value, supportedType);
                 if (value is null && supportedType.IsValueType)
                     throw new InvalidOperationException($"Null is not valid for {supportedType.Name}.");
             }
@@ -361,6 +379,66 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                     $"TIA Portal did not retain '{requested}'. Requested '{value}', read back '{actual}'.");
         }
+    }
+
+    private static object? ConvertIoFieldValue(System.Text.Json.JsonElement json, Type targetType)
+    {
+        var actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (actualType == typeof(Color))
+        {
+            if (json.ValueKind != System.Text.Json.JsonValueKind.String)
+                throw new InvalidOperationException("Color values must be strings such as '#RRGGBB' or '#AARRGGBB'.");
+            var text = json.GetString()!;
+            if (text.StartsWith("#", StringComparison.Ordinal))
+            {
+                if (text.Length == 7) return ColorTranslator.FromHtml(text);
+                if (text.Length == 9)
+                {
+                    var argb = uint.Parse(text.Substring(1), System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture);
+                    return Color.FromArgb((int)argb);
+                }
+            }
+            return Color.FromName(text);
+        }
+        if (actualType.IsEnum)
+        {
+            if (json.ValueKind != System.Text.Json.JsonValueKind.String)
+                throw new InvalidOperationException($"Enum {actualType.Name} must be supplied by its named value.");
+            return Enum.Parse(actualType, json.GetString()!, true);
+        }
+        return System.Text.Json.JsonSerializer.Deserialize(json.GetRawText(), actualType);
+    }
+
+    private static void SetFontPart(HmiScreenItemBase item, string memberName, System.Text.Json.JsonElement? json)
+    {
+        if (json is null || json.Value.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+            throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "A font subproperty requires a value.");
+        var font = item.GetType().GetProperty("Font", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The I/O field does not expose the HmiFontPart Font property.");
+        var property = font.GetType().GetProperty(memberName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+        if (property?.CanWrite != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed Openness API does not expose writable Font.{memberName}.");
+        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        object? value;
+        if (targetType.IsEnum)
+        {
+            if (json.Value.ValueKind != System.Text.Json.JsonValueKind.String)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Font.{memberName} must be a named enum value.");
+            value = Enum.Parse(targetType, json.Value.GetString()!, true);
+        }
+        else
+            value = System.Text.Json.JsonSerializer.Deserialize(json.Value.GetRawText(), targetType);
+        if (value is null && targetType.IsValueType)
+            throw new WorkerOperationException(WorkerFailureCategories.ValidationError, $"Font.{memberName} cannot be null.");
+        property.SetValue(font, value);
+        var actual = property.GetValue(font);
+        if (!Equals(actual, value))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain Font.{memberName}; read back '{actual}'.");
     }
 
     private static bool? supportedBooleanProperty(string attribute, object info)
