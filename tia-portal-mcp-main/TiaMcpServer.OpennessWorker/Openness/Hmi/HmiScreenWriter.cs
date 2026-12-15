@@ -213,7 +213,7 @@ public static class HmiScreenWriter
                 if (!IsItem(item!, "HmiButton"))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         "'buttonBackgroundDynamization' is supported only for HMI buttons.");
-                Set(outcome, "Button background-color single-bit tag dynamization",
+                Set(outcome, "Button alternate-background-color single-bit tag dynamization",
                     () => BindButtonBackgroundDynamization(software, item!, write.ButtonBackgroundDynamization));
             }
             if (write.IoFieldProperties is not null)
@@ -843,7 +843,7 @@ public static class HmiScreenWriter
                 $"Button background single-bit dynamization requires a Bool HMI tag; '{request.TagName}' reports data type '{dataType ?? "unknown"}'.");
         // The Unified UI exposes this as the button's alternative background color.
         // Siemens Openness exposes the corresponding button property as AlternateBackgroundColor.
-        const string propertyName = "AlternateBackgroundColor";
+        const string propertyName = "AlternateBackColor";
         var colorOff = ColorTranslator.FromHtml(request.ColorWhenBitOff);
         var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
 
@@ -866,7 +866,7 @@ public static class HmiScreenWriter
 
         var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "Button background-color tag dynamization does not expose ValueConverter.");
+                "Button alternate-background-color tag dynamization does not expose ValueConverter.");
         var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Button background-color tag dynamization does not expose MappingTable.");
