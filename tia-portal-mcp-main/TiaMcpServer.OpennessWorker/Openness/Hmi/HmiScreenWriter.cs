@@ -31,9 +31,16 @@ public static class HmiScreenWriter
     /// </summary>
     private static Type ResolveScreenItemType(string itemType, string fullName)
     {
-        var candidateNames = itemType == "ioField"
-            ? new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiIOField" }
-            : new[] { fullName };
+        // Keep item-type resolution isolated by item kind. The documented V21 name for
+        // HmiButton is ModernUI.Base, while some installed Unified Openness builds expose
+        // the same screen-item class from UI.Widgets. Both are native Openness types.
+        // Do not change the I/O-field resolution path when adding button compatibility.
+        var candidateNames = itemType switch
+        {
+            "ioField" => new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiIOField" },
+            "button" => new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiButton" },
+            _ => new[] { fullName }
+        };
 
         Type? FindLoadedType()
         {
@@ -45,7 +52,39 @@ public static class HmiScreenWriter
                 if (found is not null)
                     return found;
             }
+
+            // Some Siemens releases move Unified screen-item CLR types between namespaces.
+            // Resolve only the requested button fallback by its exact class name and ensure
+            // it is an HMI screen item before passing it to Create<T>().
+            if (itemType == "button")
+            {
+                var buttonType = assemblies
+                    .Where(assembly => assembly.GetName().Name?.StartsWith(
+                        "Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+                    .SelectMany(GetLoadableTypes)
+                    .FirstOrDefault(type => type.Name == "HmiButton"
+                        && typeof(HmiScreenItemBase).IsAssignableFrom(type));
+                if (buttonType is not null)
+                    return buttonType;
+            }
+
             return null;
+        }
+
+        static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
+        {
+            try
+            {
+                return assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException exception)
+            {
+                return exception.Types.Where(type => type is not null).Cast<Type>();
+            }
+            catch (NotSupportedException)
+            {
+                return Array.Empty<Type>();
+            }
         }
 
         var resolved = FindLoadedType();
