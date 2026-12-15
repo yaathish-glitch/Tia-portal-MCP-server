@@ -114,6 +114,7 @@ public static class HmiWriteCatalog
                 if (r.ButtonBackgroundDynamization is not null && r.ItemType != "button") Error("'buttonBackgroundDynamization' is supported only for button items.");
                 if (r.TagProperty is not null && r.ItemType is not ("button" or "ioField")) Error("'tagProperty' is currently supported only for button and ioField items.");
                 if (r.TagName is not null && r.ItemType is not ("button" or "ioField")) Error("'tagName' is currently supported only for button and ioField items.");
+                if (r.ItemType == "button" && r.TagProperty == "ProcessValue") Error("Buttons do not have a ProcessValue property; ProcessValue tag dynamization is an I/O-field feature.");
                 if (r.ButtonAction is not null && r.ItemType != "button") Error("'buttonAction' is supported only for button items.");
             }
             if (r.ButtonEvents is not null)
