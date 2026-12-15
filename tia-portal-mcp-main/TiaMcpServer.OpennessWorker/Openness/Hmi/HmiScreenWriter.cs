@@ -208,6 +208,14 @@ public static class HmiScreenWriter
 
             if (write.TagName is not null)
                 ApplyTag(outcome, software, item!, write);
+            if (write.ButtonBackgroundDynamization is not null)
+            {
+                if (!IsItem(item!, "HmiButton"))
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        "'buttonBackgroundDynamization' is supported only for HMI buttons.");
+                Set(outcome, "Button background-color single-bit tag dynamization",
+                    () => BindButtonBackgroundDynamization(software, item!, write.ButtonBackgroundDynamization));
+            }
             if (write.IoFieldProperties is not null)
                 ApplyIoFieldProperties(outcome, software, item!, write.IoFieldProperties);
 
@@ -274,6 +282,14 @@ public static class HmiScreenWriter
         }
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
+        if (write.ButtonBackgroundDynamization is not null)
+        {
+            if (!IsItem(item, "HmiButton"))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "'buttonBackgroundDynamization' is supported only for HMI buttons.");
+            Set(outcome, "Button background-color single-bit tag dynamization",
+                () => BindButtonBackgroundDynamization(software, item, write.ButtonBackgroundDynamization));
+        }
         if (write.IoFieldProperties is not null)
             ApplyIoFieldProperties(outcome, software, item, write.IoFieldProperties);
         if (write.ButtonEvents is not null)
@@ -807,6 +823,98 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The loaded TIA Portal Openness API does not expose HmiScreenItemBaseComposition.Create<T>(string).");
         return (HmiScreenItemBase)Invoke(create.MakeGenericMethod(itemType), items, new object[] { name });
+    }
+
+    /// <summary>
+    /// Configures the native Unified button alternate-background-color tag animation.
+    /// This button-only path intentionally does not call or modify the I/O-field property writer.
+    /// </summary>
+    private static void BindButtonBackgroundDynamization(HmiSoftware software, HmiScreenItemBase item,
+        HmiButtonBackgroundDynamizationInfo request)
+    {
+        if (!IsItem(item, "HmiButton"))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button background dynamization requires an HmiButton.");
+
+        var tag = HmiTagLookup.FindUnique(software, request.TagName, describe: true);
+        // The Unified UI exposes this as the button's alternative background color.
+        // Siemens Openness exposes the corresponding button property as AlternateBackgroundColor.
+        const string propertyName = "AlternateBackgroundColor";
+        var colorOff = ColorTranslator.FromHtml(request.ColorWhenBitOff);
+        var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
+
+        BindTag(software, item, tag.Name, propertyName);
+        ConfigureButtonColorSingleBitMapping(item, propertyName, request.BitNumber, colorOff, colorOn);
+    }
+
+    private static void ConfigureButtonColorSingleBitMapping(HmiScreenItemBase item, string propertyName,
+        int bitNumber, Color colorWhenOff, Color colorWhenOn)
+    {
+        var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "HmiButton does not expose Unified dynamizations.");
+        var tagDynamization = ((System.Collections.IEnumerable)dynamizations).Cast<object>().FirstOrDefault(candidate =>
+            string.Equals(candidate.GetType().GetProperty("PropertyName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(candidate)?.ToString(),
+                propertyName, StringComparison.OrdinalIgnoreCase));
+        if (tagDynamization is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"TIA Portal did not create the button tag dynamization for '{propertyName}'.");
+
+        var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button background-color tag dynamization does not expose ValueConverter.");
+        var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button background-color tag dynamization does not expose MappingTable.");
+
+        var conditionProperty = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public);
+        if (conditionProperty?.CanWrite != true || !conditionProperty.PropertyType.IsEnum)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose a writable MappingTable.ConditionType enum.");
+        var conditionName = Enum.GetNames(conditionProperty.PropertyType)
+            .FirstOrDefault(name => string.Equals(name, "Singlebit", StringComparison.OrdinalIgnoreCase))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose ConditionType.Singlebit.");
+        conditionProperty.SetValue(mappingTable, Enum.Parse(conditionProperty.PropertyType, conditionName));
+
+        var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.Entries.");
+        if (((System.Collections.IEnumerable)entries).Cast<object>().Any())
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                "The button already has background-color mapping entries. Refusing to append duplicate Singlebit entries.");
+
+        var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
+            method.Name == "Create" && method.GetParameters().Length == 1
+            && method.GetParameters()[0].ParameterType.IsEnum
+            && method.GetParameters()[0].ParameterType.Name == "BitDynamizationType")
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.Entries.Create(BitDynamizationType).");
+        var bitType = create.GetParameters()[0].ParameterType;
+        var singleBitName = Enum.GetNames(bitType).FirstOrDefault(name =>
+            string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose BitDynamizationType.SingleBit.");
+        var created = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                "TIA Portal returned no button SingleBit mapping entries.");
+
+        var mask = 1UL << bitNumber;
+        SetMappingEntryValue(GetIndexedEntry(created, 0), "Condition", 0UL);
+        SetMappingEntryValue(GetIndexedEntry(created, 0), "Relevant", mask);
+        SetButtonColorMappingValue(GetIndexedEntry(created, 0), colorWhenOff);
+        SetMappingEntryValue(GetIndexedEntry(created, 1), "Condition", mask);
+        SetMappingEntryValue(GetIndexedEntry(created, 1), "Relevant", mask);
+        SetButtonColorMappingValue(GetIndexedEntry(created, 1), colorWhenOn);
+    }
+
+    private static void SetButtonColorMappingValue(object entry, Color color)
+    {
+        var property = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite != true || property.PropertyType != typeof(Color))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose a writable System.Drawing.Color mapping value for button background dynamization.");
+        property.SetValue(entry, color);
     }
 
     private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
