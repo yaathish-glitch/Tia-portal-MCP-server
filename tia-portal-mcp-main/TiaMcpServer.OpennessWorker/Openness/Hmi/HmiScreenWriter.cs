@@ -246,8 +246,10 @@ public static class HmiScreenWriter
             ["Rotation.Pivot.X"] = "RotationCenterX", ["Rotation.Pivot.Y"] = "RotationCenterY",
             ["Rotation.Pivot.Mode"] = "RotationCenterPlacement",
             ["Tooltip"] = "ToolTipText", ["Visibility"] = "Visible",
-            ["Background.Color"] = "BackColor", ["BackColor"] = "BackColor",
-            ["Foreground.Color"] = "ForegroundColor", ["ForeColor"] = "ForegroundColor",
+            // Exact labels shown in WinCC Unified Properties are accepted as request aliases.
+            ["Background - color"] = "BackColor", ["Background.Color"] = "BackColor", ["BackColor"] = "BackColor",
+            ["Foreground - color"] = "ForegroundColor", ["Foreground.Color"] = "ForegroundColor",
+            ["ForeColor"] = "ForegroundColor", ["ForegroundColor"] = "ForegroundColor",
             ["Border.Color"] = "BorderColor", ["Border.Width"] = "BorderWidth",
             ["Mode"] = "IOFieldType", ["Font.Name"] = "Font.Name", ["Font.Size"] = "Font.Size",
             ["Font.Weight"] = "Font.Weight", ["Font.Italic"] = "Font.Italic",
