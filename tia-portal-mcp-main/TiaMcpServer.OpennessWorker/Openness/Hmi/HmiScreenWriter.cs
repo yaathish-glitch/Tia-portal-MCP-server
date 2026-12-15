@@ -302,6 +302,43 @@ public static class HmiScreenWriter
                 continue;
             }
 
+            // Try native typed properties before consulting GetAttributeInfos().
+            // Siemens exposes BackColor, ForegroundColor and IOFieldType as CLR
+            // properties; metadata may omit them or mark the engineering attribute
+            // read-only even though the typed API supports setting it.
+            if (change.Mode == "static")
+            {
+                var directPropertyName = requested.Equals("Background.Color", StringComparison.OrdinalIgnoreCase) ? "BackColor"
+                    : requested.Equals("Foreground.Color", StringComparison.OrdinalIgnoreCase) ? "ForegroundColor"
+                    : requested.Equals("Mode", StringComparison.OrdinalIgnoreCase) ? "IOFieldType"
+                    : requested.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? "Authorization"
+                    : null;
+                if (directPropertyName is not null)
+                {
+                    var directProperty = item.GetType().GetProperty(directPropertyName,
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+                    if (directProperty?.CanWrite == true)
+                    {
+                        if (change.Value is null)
+                            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                                $"Static property '{requested}' requires a value.");
+                        Set(outcome, requested, () =>
+                        {
+                            var directValue = ConvertIoFieldValue(change.Value.Value, directProperty.PropertyType);
+                            if (directValue is null && directProperty.PropertyType.IsValueType)
+                                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                                    $"'{requested}' cannot be null.");
+                            directProperty.SetValue(item, directValue);
+                            var readBack = directProperty.GetValue(item);
+                            if (!Equals(readBack, directValue))
+                                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                                    $"TIA Portal did not retain '{requested}'. Requested '{directValue}', read back '{readBack}'.");
+                        });
+                        continue;
+                    }
+                }
+            }
+
             if (!attributes.TryGetValue(attribute, out var info))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     $"I/O-field property '{requested}' is not exposed by the installed TIA Portal Openness type '{item.GetType().FullName}'.");
@@ -347,37 +384,6 @@ public static class HmiScreenWriter
             if (change.Value is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     $"Static property '{requested}' requires a value.");
-
-            // These Unified IO-field settings are exposed as native CLR properties by the
-            // V21 Openness API on supported object types. Prefer the typed API (especially
-            // for Color and IOFieldType) and fall back to the generic engineering attribute
-            // path below when the loaded object does not expose a writable CLR property.
-            var directPropertyName = requested.Equals("Background.Color", StringComparison.OrdinalIgnoreCase) ? "BackColor"
-                : requested.Equals("Foreground.Color", StringComparison.OrdinalIgnoreCase) ? "ForegroundColor"
-                : requested.Equals("Mode", StringComparison.OrdinalIgnoreCase) ? "IOFieldType"
-                : requested.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? "Authorization"
-                : null;
-            if (directPropertyName is not null)
-            {
-                var directProperty = item.GetType().GetProperty(directPropertyName,
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
-                if (directProperty?.CanWrite == true)
-                {
-                    Set(outcome, requested, () =>
-                    {
-                        var directValue = ConvertIoFieldValue(change.Value.Value, directProperty.PropertyType);
-                        if (directValue is null && directProperty.PropertyType.IsValueType)
-                            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                                $"'{requested}' cannot be null.");
-                        directProperty.SetValue(item, directValue);
-                        var readBack = directProperty.GetValue(item);
-                        if (!Equals(readBack, directValue))
-                            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                                $"TIA Portal did not retain '{requested}'. Requested '{directValue}', read back '{readBack}'.");
-                    });
-                    continue;
-                }
-            }
 
             var supportedTypes = info.GetType().GetProperty("SupportedTypes")?.GetValue(info) as System.Collections.IEnumerable;
             var supportedType = supportedTypes?.Cast<object>()
