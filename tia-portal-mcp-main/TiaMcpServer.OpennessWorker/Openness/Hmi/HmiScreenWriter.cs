@@ -306,10 +306,6 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     $"I/O-field property '{requested}' is not exposed by the installed TIA Portal Openness type '{item.GetType().FullName}'.");
 
-            if (requested.Equals("Authorization", StringComparison.OrdinalIgnoreCase))
-                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "Authorization is read-only for the standard HmiIOField in the documented TIA Portal Openness API. It can be inspected, but this API does not expose a writable authorization property for this object.");
-
             if (change.Mode == "dynamization")
             {
                 if (change.DynamizationType != "tag")
@@ -351,6 +347,37 @@ public static class HmiScreenWriter
             if (change.Value is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     $"Static property '{requested}' requires a value.");
+
+            // These Unified IO-field settings are exposed as native CLR properties by the
+            // V21 Openness API on supported object types. Prefer the typed API (especially
+            // for Color and IOFieldType) and fall back to the generic engineering attribute
+            // path below when the loaded object does not expose a writable CLR property.
+            var directPropertyName = requested.Equals("Background.Color", StringComparison.OrdinalIgnoreCase) ? "BackColor"
+                : requested.Equals("Foreground.Color", StringComparison.OrdinalIgnoreCase) ? "ForegroundColor"
+                : requested.Equals("Mode", StringComparison.OrdinalIgnoreCase) ? "IOFieldType"
+                : requested.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? "Authorization"
+                : null;
+            if (directPropertyName is not null)
+            {
+                var directProperty = item.GetType().GetProperty(directPropertyName,
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+                if (directProperty?.CanWrite == true)
+                {
+                    Set(outcome, requested, () =>
+                    {
+                        var directValue = ConvertIoFieldValue(change.Value.Value, directProperty.PropertyType);
+                        if (directValue is null && directProperty.PropertyType.IsValueType)
+                            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                                $"'{requested}' cannot be null.");
+                        directProperty.SetValue(item, directValue);
+                        var readBack = directProperty.GetValue(item);
+                        if (!Equals(readBack, directValue))
+                            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                                $"TIA Portal did not retain '{requested}'. Requested '{directValue}', read back '{readBack}'.");
+                    });
+                    continue;
+                }
+            }
 
             var supportedTypes = info.GetType().GetProperty("SupportedTypes")?.GetValue(info) as System.Collections.IEnumerable;
             var supportedType = supportedTypes?.Cast<object>()
@@ -405,7 +432,12 @@ public static class HmiScreenWriter
         {
             if (json.ValueKind != System.Text.Json.JsonValueKind.String)
                 throw new InvalidOperationException($"Enum {actualType.Name} must be supplied by its named value.");
-            return Enum.Parse(actualType, json.GetString()!, true);
+            var enumName = json.GetString()!;
+            // The Unified properties grid labels this option "Input/Output"; the
+            // Openness enum identifier is InputOutput (without the slash).
+            if (string.Equals(enumName, "Input/Output", StringComparison.OrdinalIgnoreCase))
+                enumName = "InputOutput";
+            return Enum.Parse(actualType, enumName, true);
         }
         return System.Text.Json.JsonSerializer.Deserialize(json.GetRawText(), actualType);
     }
