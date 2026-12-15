@@ -28,8 +28,8 @@ public static class HmiWriteCatalog
         ["update_alarm"] = Op("alarmKind alarmName", "newName triggerTag condition conditionValue alarmClass priority eventText infoText bitNumber triggerMode"),
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
-        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
-        ["update_screen_item"] = Op("screenName itemName", "tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["update_screen_item"] = Op("screenName itemName", "text backgroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
     };
 
     private static readonly (string Name, Func<HmiWriteOperationRequest, object?> Get)[] Fields =
@@ -45,6 +45,7 @@ public static class HmiWriteCatalog
         ("height", r => r.Height),
         ("text", r => r.Text),
         ("backgroundColor", r => r.BackgroundColor),
+        ("buttonBackgroundDynamization", r => r.ButtonBackgroundDynamization),
         ("tagProperty", r => r.TagProperty),
         ("tagName", r => r.TagName),
         ("buttonAction", r => r.ButtonAction),
@@ -110,6 +111,7 @@ public static class HmiWriteCatalog
                 if (r.Text is not null && r.ItemType is not ("button" or "text")) Error("'text' is currently supported only for button and text items.");
                 if (r.BackgroundColor is not null && r.ItemType != "button") Error("'backgroundColor' is currently supported only for button items.");
                 if (r.BackgroundColor is not null && !IsHtmlColor(r.BackgroundColor)) Error("'backgroundColor' must be a named HTML color or a hex color such as #RRGGBB.");
+                if (r.ButtonBackgroundDynamization is not null && r.ItemType != "button") Error("'buttonBackgroundDynamization' is supported only for button items.");
                 if (r.TagProperty is not null && r.ItemType is not ("button" or "ioField")) Error("'tagProperty' is currently supported only for button and ioField items.");
                 if (r.TagName is not null && r.ItemType is not ("button" or "ioField")) Error("'tagName' is currently supported only for button and ioField items.");
                 if (r.ButtonAction is not null && r.ItemType != "button") Error("'buttonAction' is supported only for button items.");
@@ -137,7 +139,7 @@ public static class HmiWriteCatalog
                 if (r.ButtonAction is not null)
                     Error("'buttonEvents' cannot be combined with 'buttonAction'.");
             }
-            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null && r.IoFieldProperties is null)
+            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null && r.IoFieldProperties is null && r.Text is null && r.BackgroundColor is null && r.ButtonBackgroundDynamization is null)
                 Error("An update_screen_item operation requires tagName, buttonEvents, or ioFieldProperties.");
             if (r.IoFieldProperties is { } propertyChanges)
             {
@@ -163,7 +165,16 @@ public static class HmiWriteCatalog
                 // Item type is only known to the worker on update, so button/ioField fit is checked there.
                 if (r.TagProperty is not null && r.TagName is null) Error("'tagProperty' requires 'tagName'.");
                 if (r.TagName is not null && r.TagProperty is not (null or "Visible" or "Enabled" or "ProcessValue")) Error("'tagProperty' must be Visible, Enabled, or ProcessValue.");
-                if (r.IoFieldProperties is not null && (r.TagName is not null || r.ButtonEvents is not null || r.ButtonAction is not null)) Error("'ioFieldProperties' cannot be combined with legacy tagName, buttonEvents, or buttonAction in the same operation.");
+                if (r.ButtonBackgroundDynamization is { } buttonDyn)
+            {
+                if (r.Operation is not ("create_screen_item" or "update_screen_item")) Error("'buttonBackgroundDynamization' is valid only for screen-item operations.");
+                if (r.Operation == "create_screen_item" && r.ItemType != "button") Error("'buttonBackgroundDynamization' is supported only for button items.");
+                if (string.IsNullOrWhiteSpace(buttonDyn.TagName)) Error("'buttonBackgroundDynamization.tagName' is required.");
+                if (buttonDyn.BitNumber < 0 || buttonDyn.BitNumber > 63) Error("'buttonBackgroundDynamization.bitNumber' must be between 0 and 63.");
+                if (!IsHtmlColor(buttonDyn.ColorWhenBitOff)) Error("'buttonBackgroundDynamization.colorWhenBitOff' must be a named HTML color or #RRGGBB.");
+                if (!IsHtmlColor(buttonDyn.ColorWhenBitOn)) Error("'buttonBackgroundDynamization.colorWhenBitOn' must be a named HTML color or #RRGGBB.");
+            }
+            if (r.IoFieldProperties is not null && (r.TagName is not null || r.ButtonEvents is not null || r.ButtonAction is not null || r.ButtonBackgroundDynamization is not null)) Error("'ioFieldProperties' cannot be combined with legacy tagName, buttonEvents, or buttonAction in the same operation.");
                 if (r.ButtonAction is not null)
                 {
                     if (r.ButtonAction is not ("setBit" or "resetBit" or "invertBit")) Error("'buttonAction' must be setBit, resetBit, or invertBit.");
@@ -266,6 +277,7 @@ public static class HmiWriteCatalog
             Height = r.Height,
             Text = r.Text,
             BackgroundColor = r.BackgroundColor,
+            ButtonBackgroundDynamization = r.ButtonBackgroundDynamization,
             TagProperty = r.TagProperty,
             TagName = r.TagName,
             ButtonAction = r.ButtonAction,
