@@ -144,7 +144,11 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screens are named '{write.ScreenName}'.");
 
             var screen = (HmiScreen)matches[0].Item;
-            HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
+            // Update operations must report the existing name as OriginalName so the
+        // host-side HMI execution contract can verify that the mutation targeted the
+        // requested screen item (create operations intentionally use a null original name).
+        HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
+            () => item.Name, write.ItemName, containerName: write.ScreenName);
             var fullName = ItemTypes[write.ItemType!];
             var type = ResolveScreenItemType(write.ItemType!, fullName);
             HmiScreenItemBase? item = null;
@@ -243,7 +247,8 @@ public static class HmiScreenWriter
             ["Rotation.Pivot.X"] = "RotationCenterX", ["Rotation.Pivot.Y"] = "RotationCenterY",
             ["Rotation.Pivot.Mode"] = "RotationCenterPlacement",
             ["Tooltip"] = "ToolTipText", ["Visibility"] = "Visible",
-            ["Background.Color"] = "BackColor", ["Foreground.Color"] = "ForegroundColor",
+            ["Background.Color"] = "BackColor", ["BackColor"] = "BackColor",
+            ["Foreground.Color"] = "ForegroundColor", ["ForeColor"] = "ForegroundColor",
             ["Border.Color"] = "BorderColor", ["Border.Width"] = "BorderWidth",
             ["Mode"] = "IOFieldType", ["Font.Name"] = "Font.Name", ["Font.Size"] = "Font.Size",
             ["Font.Weight"] = "Font.Weight", ["Font.Italic"] = "Font.Italic",
@@ -308,10 +313,10 @@ public static class HmiScreenWriter
             // read-only even though the typed API supports setting it.
             if (change.Mode == "static")
             {
-                var directPropertyName = requested.Equals("Background.Color", StringComparison.OrdinalIgnoreCase) ? "BackColor"
-                    : requested.Equals("Foreground.Color", StringComparison.OrdinalIgnoreCase) ? "ForegroundColor"
-                    : requested.Equals("Mode", StringComparison.OrdinalIgnoreCase) ? "IOFieldType"
-                    : requested.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? "Authorization"
+                var directPropertyName = attribute.Equals("BackColor", StringComparison.OrdinalIgnoreCase) ? "BackColor"
+                    : attribute.Equals("ForegroundColor", StringComparison.OrdinalIgnoreCase) ? "ForegroundColor"
+                    : attribute.Equals("IOFieldType", StringComparison.OrdinalIgnoreCase) ? "IOFieldType"
+                    : attribute.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? "Authorization"
                     : null;
                 if (directPropertyName is not null)
                 {
