@@ -914,11 +914,37 @@ public static class HmiScreenWriter
 
     private static void SetButtonColorMappingValue(object entry, Color color)
     {
-        var property = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite != true || property.PropertyType != typeof(Color))
+        // A SingleBit mapping entry contains values for the dynamically mapped object
+        // properties. Its generic Value property is the separate "Alternative value"
+        // column shown by TIA Portal, not the button's "Background - alternative color".
+        // Write the actual button property column on each mapping row.
+        var candidates = new[]
+        {
+            "AlternateBackColor",
+            "AlternateBackgroundColor",
+            "BackgroundAlternativeColor"
+        };
+        var properties = entry.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        var property = candidates
+            .Select(name => properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)))
+            .FirstOrDefault(candidate => candidate?.CanWrite == true && candidate.PropertyType == typeof(Color));
+
+        if (property is null)
+        {
+            var available = string.Join(", ", properties
+                .Where(candidate => candidate.CanWrite)
+                .Select(candidate => candidate.Name));
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose a writable System.Drawing.Color mapping value for button background dynamization.");
+                "The installed Openness API does not expose a writable button alternative-background-color mapping column on the SingleBit entry. " +
+                $"Writable entry properties: {available}. The generic Value property is intentionally not used because it populates TIA Portal's separate 'Alternative value' column.");
+        }
+
         property.SetValue(entry, color);
+        var actual = property.GetValue(entry);
+        if (!Equals(actual, color))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain the button alternative background color in mapping property '{property.Name}'.");
     }
 
     private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
