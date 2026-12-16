@@ -284,8 +284,8 @@ public class HmiWriteCatalogTests
     {
         var handlers = new List<HmiButtonEventInfo>
         {
-            new() { Event = "Tapped", Script = "return true;" },
-            new() { Event = "Released", Script = "return false;" },
+            new() { Event = "Press", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 0 },
+            new() { Event = "Release", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 3 },
         };
         var create = new HmiWriteOperationRequest
         {
@@ -300,12 +300,60 @@ public class HmiWriteCatalogTests
             ButtonEvents = handlers,
         };
         Assert.True(HmiWriteCatalog.ValidateWrite([update]).IsValid);
-        Assert.Equal("Released", HmiWriteCatalog.ToWorkerRequest(update).ButtonEvents![1].Event);
+        var workerEvents = HmiWriteCatalog.ToWorkerRequest(update).ButtonEvents!;
+        Assert.Equal("Press", workerEvents[0].Event);
+        Assert.Equal("InvertBitInTag", workerEvents[0].Function);
+        Assert.Equal("StatusWord", workerEvents[0].TagName);
+        Assert.Equal(0, workerEvents[0].BitNumber);
+        Assert.Equal("Release", workerEvents[1].Event);
+        Assert.Equal(3, workerEvents[1].BitNumber);
         var emptyUpdate = new HmiWriteOperationRequest
         {
             OperationId = "empty", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Start",
         };
         Assert.False(HmiWriteCatalog.ValidateWrite([emptyUpdate]).IsValid);
+    }
+
+    [Fact]
+    public void ButtonEventFunctions_AllowPressAndReleaseIndependentlyOrTogether()
+    {
+        HmiWriteOperationRequest Create(params HmiButtonEventInfo[] events) => new()
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Start",
+            ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Start",
+            ButtonEvents = events.ToList(),
+        };
+
+        var pressOnly = Create(new() { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 });
+        var releaseOnly = Create(new() { Event = "Release", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
+        var both = Create(
+            new() { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 },
+            new() { Event = "Release", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
+
+        Assert.True(HmiWriteCatalog.ValidateWrite([pressOnly]).IsValid);
+        Assert.True(HmiWriteCatalog.ValidateWrite([releaseOnly]).IsValid);
+        Assert.True(HmiWriteCatalog.ValidateWrite([both]).IsValid);
+    }
+
+    [Fact]
+    public void ButtonEventFunctions_RejectUnsupportedEventFunctionAndMissingArguments()
+    {
+        HmiWriteOperationRequest Base() => new()
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Start",
+            ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Start",
+            ButtonEvents = [new() { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 }],
+        };
+        var item = Base(); item.ButtonEvents![0].Event = "Activated";
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ButtonEvents![0].Function = "SetBitInTag";
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ButtonEvents![0].TagName = null;
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ButtonEvents![0].BitNumber = null;
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
+        item = Base(); item.ButtonEvents![0].BitNumber = 256;
+        Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
     }
 
     [Fact]
