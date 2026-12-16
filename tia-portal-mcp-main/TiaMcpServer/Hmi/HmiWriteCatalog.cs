@@ -130,10 +130,28 @@ public static class HmiWriteCatalog
                 {
                     if (handler is null || string.IsNullOrWhiteSpace(handler.Event))
                     { Error("'buttonEvents' entries require a nonblank event."); continue; }
-                    if (string.IsNullOrWhiteSpace(handler.Script))
-                        Error("'buttonEvents' entries require a nonblank script body.");
-                    if (handler.Script?.Length > 32768)
-                        Error("'buttonEvents' script bodies must not exceed 32768 characters.");
+                    if (handler.Function is null)
+                    {
+                        if (string.IsNullOrWhiteSpace(handler.Script))
+                            Error("'buttonEvents' entries require a nonblank script body or a supported function.");
+                        if (handler.Script?.Length > 32768)
+                            Error("'buttonEvents' script bodies must not exceed 32768 characters.");
+                        if (handler.TagName is not null || handler.BitNumber is not null)
+                            Error("Tag and bitNumber are valid only with a supported button event function.");
+                    }
+                    else
+                    {
+                        if (handler.Function != "InvertBitInTag")
+                            Error("'buttonEvents.function' currently supports only InvertBitInTag.");
+                        if (handler.Event is not ("Press" or "Release"))
+                            Error("'InvertBitInTag' is currently available only for Press or Release events.");
+                        if (string.IsNullOrWhiteSpace(handler.TagName))
+                            Error("'InvertBitInTag' requires tagName.");
+                        if (handler.BitNumber is null || handler.BitNumber < 0 || handler.BitNumber > 255)
+                            Error("'InvertBitInTag' requires bitNumber from 0 to 255.");
+                        if (!string.IsNullOrWhiteSpace(handler.Script))
+                            Error("A button event entry cannot combine function with a custom script.");
+                    }
                     if (!eventNames.Add(handler.Event))
                         Error("'buttonEvents' cannot contain duplicate event names.");
                 }
@@ -282,7 +300,10 @@ public static class HmiWriteCatalog
             TagProperty = r.TagProperty,
             TagName = r.TagName,
             ButtonAction = r.ButtonAction,
-            ButtonEvents = r.ButtonEvents?.Select(e => new HmiButtonEventInfo { Event = e.Event, Script = e.Script }).ToList(),
+            ButtonEvents = r.ButtonEvents?.Select(e => new HmiButtonEventInfo
+            {
+                Event = e.Event, Script = e.Script, Function = e.Function, TagName = e.TagName, BitNumber = e.BitNumber
+            }).ToList(),
             IoFieldProperties = r.IoFieldProperties,
             NewName = r.NewName,
             Connection = r.Connection,
