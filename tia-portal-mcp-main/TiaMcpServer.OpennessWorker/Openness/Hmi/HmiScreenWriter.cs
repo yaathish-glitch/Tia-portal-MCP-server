@@ -211,18 +211,18 @@ public static class HmiScreenWriter
 
             if (write.BackgroundColor is not null)
             {
-                if (write.ItemType is not ("button" or "rectangle" or "ellipse" or "circle"))
+                if (write.ItemType is not ("button" or "rectangle" or "ellipse" or "circle" or "text"))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                        "'backgroundColor' is supported for buttons, rectangles and ellipses/circles.");
+                        "'backgroundColor' is supported for buttons, rectangles, ellipses/circles, and text boxes.");
                 var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
                 Set(outcome, "Background - color", () => SetScreenItemColor(item!, "BackColor", backgroundColor));
             }
 
             if (write.BorderColor is not null)
             {
-                if (write.ItemType is not ("rectangle" or "ellipse" or "circle"))
+                if (write.ItemType is not ("rectangle" or "ellipse" or "circle" or "text"))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                        "'borderColor' is supported for rectangles and ellipses/circles.");
+                        "'borderColor' is supported for rectangles, ellipses/circles, and text boxes.");
                 var borderColor = ColorTranslator.FromHtml(write.BorderColor);
                 Set(outcome, "Border - color", () => SetScreenItemColor(item!, "BorderColor", borderColor));
             }
@@ -291,17 +291,17 @@ public static class HmiScreenWriter
         // Shape color writes are separate from the I/O-field property pipeline.
         if (write.BackgroundColor is not null)
         {
-            if (!IsItem(item, "HmiButton") && !IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse") && !IsItem(item, "HmiCircle"))
+            if (!IsItem(item, "HmiButton") && !IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse") && !IsItem(item, "HmiCircle") && !IsItem(item, "HmiTextBox"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "'backgroundColor' updates are supported only for buttons, rectangles and ellipses/circles.");
+                    "'backgroundColor' updates are supported for buttons, basic shapes, and text boxes.");
             var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
             Set(outcome, "Background - color", () => SetScreenItemColor(item, "BackColor", backgroundColor));
         }
         if (write.BorderColor is not null)
         {
-            if (!IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse") && !IsItem(item, "HmiCircle"))
+            if (!IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse") && !IsItem(item, "HmiCircle") && !IsItem(item, "HmiTextBox"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "'borderColor' updates are supported only for rectangles and ellipses/circles.");
+                    "'borderColor' updates are supported for basic shapes and text boxes.");
             var borderColor = ColorTranslator.FromHtml(write.BorderColor);
             Set(outcome, "Border - color", () => SetScreenItemColor(item, "BorderColor", borderColor));
         }
