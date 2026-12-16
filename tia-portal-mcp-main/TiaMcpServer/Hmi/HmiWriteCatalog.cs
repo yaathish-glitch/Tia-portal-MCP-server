@@ -143,8 +143,8 @@ public static class HmiWriteCatalog
                     {
                         if (handler.Function != "InvertBitInTag")
                             Error("'buttonEvents.function' currently supports only InvertBitInTag.");
-                        if (handler.Event is not ("Press" or "Release"))
-                            Error("'InvertBitInTag' is currently available only for Press or Release events.");
+                        if (handler.Event is not ("Press" or "Release" or "Down" or "Up"))
+                            Error("'InvertBitInTag' is currently available only for Down or Up (press/release) events.");
                         if (string.IsNullOrWhiteSpace(handler.TagName))
                             Error("'InvertBitInTag' requires tagName.");
                         if (handler.BitNumber is null || handler.BitNumber < 0 || handler.BitNumber > 255)
