@@ -833,10 +833,6 @@ public static class HmiScreenWriter
         if (script?.CanWrite != true || script.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
-        var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
-        if (script?.CanWrite != true || script.PropertyType != typeof(string))
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
         script.SetValue(handler, ButtonScript(item.Name, eventName, tag.Name, action));
     }
 
