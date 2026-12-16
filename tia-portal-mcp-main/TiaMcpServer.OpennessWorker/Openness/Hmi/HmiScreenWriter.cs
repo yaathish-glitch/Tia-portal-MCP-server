@@ -804,6 +804,12 @@ public static class HmiScreenWriter
     private static void BindButtonAction(HmiSoftware software, HmiScreenItemBase item, string tagName, string action)
     {
         var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
+        if (action == "invertBit")
+        {
+            BindNativeInvertBitFunction(item, tag.Name, 0);
+            return;
+        }
+
         var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The loaded TIA Portal Openness API does not expose EventHandlers on HmiButton.");
@@ -827,17 +833,6 @@ public static class HmiScreenWriter
         if (script?.CanWrite != true || script.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
-        if (action == "invertBit")
-        {
-            // Native function-list configuration is available through the SiVArc
-            // function-composition API in TIA Portal V21.1+. It is intentionally
-            // discovered by reflection so the worker remains loadable on V21.0.
-            // V21 Update 2 does not expose this API; fail clearly instead of writing
-            // JavaScript that only imitates the native function-list entry.
-            BindNativeInvertBitFunction(item, tag.Name, 0);
-            return;
-        }
-
         var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
         if (script?.CanWrite != true || script.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
