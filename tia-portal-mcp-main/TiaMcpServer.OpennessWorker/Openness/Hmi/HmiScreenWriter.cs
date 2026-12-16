@@ -224,7 +224,7 @@ public static class HmiScreenWriter
                 if (!IsItem(item!, "HmiButton"))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         "'buttonEvents' is supported only for HMI buttons.");
-                Set(outcome, "Button events", () => BindButtonEvents(item!, write.ButtonEvents!));
+                Set(outcome, "Button events", () => BindButtonEvents(software, item!, write.ButtonEvents!));
             }
 
             if (write.Text is not null)
@@ -297,7 +297,7 @@ public static class HmiScreenWriter
             if (!IsItem(item, "HmiButton"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "'buttonEvents' is supported only for HMI buttons.");
-            Set(outcome, "Button events", () => BindButtonEvents(item, write.ButtonEvents!));
+            Set(outcome, "Button events", () => BindButtonEvents(software, item, write.ButtonEvents!));
         }
         // Button label updates are deliberately button-only. This does not use or alter
         // the I/O-field property mapping path.
@@ -714,7 +714,7 @@ public static class HmiScreenWriter
     }
 
     /// <summary>Creates or replaces the requested Unified HMI event handlers and their JavaScript bodies.</summary>
-    private static void BindButtonEvents<TEvent>(HmiScreenItemBase item, IEnumerable<TEvent> requested)
+    private static void BindButtonEvents<TEvent>(HmiSoftware software, HmiScreenItemBase item, IEnumerable<TEvent> requested)
     {
         var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -733,10 +733,41 @@ public static class HmiScreenWriter
             var entryType = entry.GetType();
             var eventNameValue = entryType.GetProperty("Event", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
             var scriptValue = entryType.GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
-            if (string.IsNullOrWhiteSpace(eventNameValue) || scriptValue is null)
+            var functionValue = entryType.GetProperty("Function", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
+            var tagNameValue = entryType.GetProperty("TagName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
+            var bitNumberValue = entryType.GetProperty("BitNumber", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+            if (string.IsNullOrWhiteSpace(eventNameValue))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    "Each button event entry must expose Event and Script values.");
-            var eventName = available.FirstOrDefault(name => string.Equals(name, eventNameValue, StringComparison.OrdinalIgnoreCase))
+                    "Each button event entry must expose a nonblank Event value.");
+
+            string? scriptBody = scriptValue;
+            string eventLookup = eventNameValue;
+            if (functionValue is not null)
+            {
+                if (functionValue != "InvertBitInTag")
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        "'buttonEvents.function' currently supports only InvertBitInTag.");
+                if (eventNameValue is not ("Press" or "Release"))
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        "'InvertBitInTag' is currently available only for Press or Release events.");
+                if (string.IsNullOrWhiteSpace(tagNameValue) || bitNumberValue is null)
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        "'InvertBitInTag' requires tagName and bitNumber.");
+                var bitNumber = Convert.ToInt32(bitNumberValue, System.Globalization.CultureInfo.InvariantCulture);
+                var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
+                var escapedTagName = tag.Name.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                scriptBody = $"HMIRuntime.Tags.SysFct.InvertBitInTag(\"{escapedTagName}\", {bitNumber});";
+                var aliases = eventNameValue == "Press"
+                    ? new[] { "Press", "Pressed" }
+                    : new[] { "Release", "Released" };
+                eventLookup = aliases.FirstOrDefault(alias =>
+                    available.Any(name => string.Equals(name, alias, StringComparison.OrdinalIgnoreCase)))
+                    ?? eventNameValue;
+            }
+            if (scriptBody is null)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "Each button event entry requires a script or a supported function.");
+            var eventName = available.FirstOrDefault(name => string.Equals(name, eventLookup, StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     $"Unknown button event '{eventNameValue}'. Available events: {string.Join(", ", available)}.");
             var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(handler =>
@@ -748,7 +779,7 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptValue}\\n}}");
+            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptBody}\\n}}");
         }
     }
 
