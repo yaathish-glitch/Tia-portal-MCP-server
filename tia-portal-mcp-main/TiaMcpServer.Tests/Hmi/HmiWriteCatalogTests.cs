@@ -284,8 +284,8 @@ public class HmiWriteCatalogTests
     {
         var handlers = new List<HmiButtonEventInfo>
         {
-            new() { Event = "Press", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 0 },
-            new() { Event = "Release", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 3 },
+            new HmiButtonEventInfo { Event = "Press", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 0 },
+            new HmiButtonEventInfo { Event = "Release", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 3 },
         };
         var create = new HmiWriteOperationRequest
         {
@@ -324,11 +324,11 @@ public class HmiWriteCatalogTests
             ButtonEvents = events.ToList(),
         };
 
-        var pressOnly = Create(new() { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 });
-        var releaseOnly = Create(new() { Event = "Release", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
+        var pressOnly = Create(new HmiButtonEventInfo { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 });
+        var releaseOnly = Create(new HmiButtonEventInfo { Event = "Release", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
         var both = Create(
-            new() { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 },
-            new() { Event = "Release", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
+            new HmiButtonEventInfo { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 },
+            new HmiButtonEventInfo { Event = "Release", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
 
         Assert.True(HmiWriteCatalog.ValidateWrite([pressOnly]).IsValid);
         Assert.True(HmiWriteCatalog.ValidateWrite([releaseOnly]).IsValid);
@@ -342,7 +342,7 @@ public class HmiWriteCatalogTests
         {
             OperationId = "create", Operation = "create_screen_item", ScreenName = "Main", ItemName = "Start",
             ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Start",
-            ButtonEvents = [new() { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 }],
+            ButtonEvents = [new HmiButtonEventInfo { Event = "Press", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 }],
         };
         var item = Base(); item.ButtonEvents![0].Event = "Activated";
         Assert.False(HmiWriteCatalog.ValidateWrite([item]).IsValid);
