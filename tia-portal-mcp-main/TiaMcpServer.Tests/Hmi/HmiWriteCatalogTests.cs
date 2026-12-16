@@ -315,7 +315,7 @@ public class HmiWriteCatalogTests
     }
 
     [Fact]
-    public void ButtonEventFunctions_AllowPressAndReleaseIndependentlyOrTogether()
+    public void ButtonEventFunctions_AllowPressReleaseAndNativeDownUpEvents()
     {
         HmiWriteOperationRequest Create(params HmiButtonEventInfo[] events) => new()
         {
@@ -333,6 +333,11 @@ public class HmiWriteCatalogTests
         Assert.True(HmiWriteCatalog.ValidateWrite([pressOnly]).IsValid);
         Assert.True(HmiWriteCatalog.ValidateWrite([releaseOnly]).IsValid);
         Assert.True(HmiWriteCatalog.ValidateWrite([both]).IsValid);
+
+        var nativeEvents = Create(
+            new HmiButtonEventInfo { Event = "Down", Function = "InvertBitInTag", TagName = "TagA", BitNumber = 0 },
+            new HmiButtonEventInfo { Event = "Up", Function = "InvertBitInTag", TagName = "TagB", BitNumber = 7 });
+        Assert.True(HmiWriteCatalog.ValidateWrite([nativeEvents]).IsValid);
     }
 
     [Fact]
