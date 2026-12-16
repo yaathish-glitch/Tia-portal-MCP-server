@@ -28,7 +28,7 @@ public static class HmiWriteCatalog
         ["update_alarm"] = Op("alarmKind alarmName", "newName triggerTag condition conditionValue alarmClass priority eventText infoText bitNumber triggerMode"),
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
-        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor borderColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
         ["update_screen_item"] = Op("screenName itemName", "text backgroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
     };
 
@@ -45,6 +45,7 @@ public static class HmiWriteCatalog
         ("height", r => r.Height),
         ("text", r => r.Text),
         ("backgroundColor", r => r.BackgroundColor),
+        ("borderColor", r => r.BorderColor),
         ("buttonBackgroundDynamization", r => r.ButtonBackgroundDynamization),
         ("tagProperty", r => r.TagProperty),
         ("tagName", r => r.TagName),
@@ -103,14 +104,16 @@ public static class HmiWriteCatalog
             if (r.ItemName is not null && !ValidName(r.ItemName)) Error("'itemName' is invalid.");
             if (r.Operation == "create_screen_item")
             {
-                if (r.ItemType is not ("button" or "rectangle" or "ellipse" or "text" or "ioField"))
-                    Error("'itemType' must be button, rectangle, ellipse, text, or ioField.");
+                if (r.ItemType is not ("button" or "rectangle" or "ellipse" or "circle" or "text" or "ioField"))
+                    Error("'itemType' must be button, rectangle, ellipse/circle, text, or ioField.");
                 if (r.Left < 0 || r.Top < 0) Error("'left' and 'top' must be zero or greater.");
                 if (r.Width <= 0 || r.Height <= 0) Error("'width' and 'height' must be positive.");
                 if (r.ItemType is "button" or "text" && string.IsNullOrWhiteSpace(r.Text)) Error("'text' is required for button and text items.");
                 if (r.Text is not null && r.ItemType is not ("button" or "text")) Error("'text' is currently supported only for button and text items.");
-                if (r.BackgroundColor is not null && r.ItemType != "button") Error("'backgroundColor' is currently supported only for button items.");
+                if (r.BackgroundColor is not null && r.ItemType is not ("button" or "rectangle" or "ellipse" or "circle")) Error("'backgroundColor' is supported only for button, rectangle, and ellipse/circle items.");
+                if (r.BorderColor is not null && r.ItemType is not ("rectangle" or "ellipse" or "circle")) Error("'borderColor' is supported only for rectangle and ellipse/circle items.");
                 if (r.BackgroundColor is not null && !IsHtmlColor(r.BackgroundColor)) Error("'backgroundColor' must be a named HTML color or a hex color such as #RRGGBB.");
+                if (r.BorderColor is not null && !IsHtmlColor(r.BorderColor)) Error("'borderColor' must be a named HTML color or a hex color such as #RRGGBB.");
                 if (r.ButtonBackgroundDynamization is not null && r.ItemType != "button") Error("'buttonBackgroundDynamization' is supported only for button items.");
                 if (r.TagProperty is not null && r.ItemType is not ("button" or "ioField")) Error("'tagProperty' is currently supported only for button and ioField items.");
                 if (r.TagName is not null && r.ItemType is not ("button" or "ioField")) Error("'tagName' is currently supported only for button and ioField items.");
@@ -158,7 +161,7 @@ public static class HmiWriteCatalog
                 if (r.ButtonAction is not null)
                     Error("'buttonEvents' cannot be combined with 'buttonAction'.");
             }
-            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null && r.IoFieldProperties is null && r.Text is null && r.BackgroundColor is null && r.ButtonBackgroundDynamization is null)
+            if (r.Operation == "update_screen_item" && r.TagName is null && r.ButtonEvents is null && r.IoFieldProperties is null && r.Text is null && r.BackgroundColor is null && r.BorderColor is null && r.ButtonBackgroundDynamization is null)
                 Error("An update_screen_item operation requires tagName, buttonEvents, or ioFieldProperties.");
             if (r.IoFieldProperties is { } propertyChanges)
             {
@@ -296,6 +299,7 @@ public static class HmiWriteCatalog
             Height = r.Height,
             Text = r.Text,
             BackgroundColor = r.BackgroundColor,
+            BorderColor = r.BorderColor,
             ButtonBackgroundDynamization = r.ButtonBackgroundDynamization,
             TagProperty = r.TagProperty,
             TagName = r.TagName,
