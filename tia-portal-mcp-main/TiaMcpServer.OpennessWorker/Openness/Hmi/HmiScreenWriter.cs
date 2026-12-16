@@ -20,6 +20,7 @@ public static class HmiScreenWriter
         ["button"] = "Siemens.Engineering.HmiUnified.ModernUI.Base.HmiButton",
         ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiRectangle",
         ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiEllipse",
+        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiEllipse",
         ["text"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiTextBox",
         ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
     };
@@ -195,15 +196,11 @@ public static class HmiScreenWriter
 
             if (write.BackgroundColor is not null)
             {
-                if (write.ItemType != "button")
+                if (write.ItemType is not ("button" or "rectangle" or "ellipse" or "circle"))
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                        "Background color is currently supported only for HMI buttons.");
+                        "'backgroundColor' is supported for buttons, rectangles and ellipses/circles.");
                 var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
-                var backColor = item!.GetType().GetProperty("BackColor", BindingFlags.Instance | BindingFlags.Public);
-                if (backColor?.CanWrite != true)
-                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                        "The loaded TIA Portal Openness API does not expose writable HmiButton.BackColor (WinCC Unified Background - color).");
-                Set(outcome, "Background - color", () => backColor.SetValue(item, backgroundColor));
+                Set(outcome, "Background - color", () => SetScreenItemColor(item!, "BackColor", backgroundColor));
             }
 
             if (write.TagName is not null)
@@ -267,18 +264,14 @@ public static class HmiScreenWriter
         // execution contract can verify the exact screen item targeted by the mutation.
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
             () => item.Name, write.ItemName, containerName: write.ScreenName);
-        // Button background-color updates are isolated from I/O-field property handling.
+        // Shape color writes are separate from the I/O-field property pipeline.
         if (write.BackgroundColor is not null)
         {
-            if (!IsItem(item, "HmiButton"))
+            if (!IsItem(item, "HmiButton") && !IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "'backgroundColor' updates are currently supported only for HMI buttons.");
+                    "'backgroundColor' updates are supported only for buttons, rectangles and ellipses/circles.");
             var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
-            var backColor = item.GetType().GetProperty("BackColor", BindingFlags.Instance | BindingFlags.Public);
-            if (backColor?.CanWrite != true)
-                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "The loaded TIA Portal Openness API does not expose writable HmiButton.BackColor (WinCC Unified Background - color).");
-            Set(outcome, "Button background - color", () => backColor.SetValue(item, backgroundColor));
+            Set(outcome, "Background - color", () => SetScreenItemColor(item, "BackColor", backgroundColor));
         }
         if (write.TagName is not null)
             ApplyTag(outcome, software, item, write);
@@ -675,6 +668,27 @@ public static class HmiScreenWriter
         var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
         property.SetValue(entry, converted);
+    }
+
+    /// <summary>Writes a native Unified basic-shape color property and verifies the stored value.</summary>
+    private static void SetScreenItemColor(HmiScreenItemBase item, string propertyName, Color color)
+    {
+        var property = item.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite == true && property.PropertyType == typeof(Color))
+        {
+            property.SetValue(item, color);
+            var actual = property.GetValue(item);
+            if (actual is Color actualColor && actualColor.ToArgb() == color.ToArgb())
+                return;
+        }
+
+        // Some Unified Openness versions expose shape colors through the engineering
+        // attribute interface even when the CLR property setter is not public.
+        ((IEngineeringObject)item).SetAttribute(propertyName, color);
+        var readBack = ((IEngineeringObject)item).GetAttribute(propertyName);
+        if (readBack is not Color stored || stored.ToArgb() != color.ToArgb())
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain {item.GetType().Name}.{propertyName} = {ColorTranslator.ToHtml(color)}.");
     }
 
     private static bool IsItem(object item, string typeName)
