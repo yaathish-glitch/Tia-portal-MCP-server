@@ -194,11 +194,14 @@ or `"Enabled"` requests a tag dynamization for that property. Buttons continue t
 `Enabled` tag dynamizations, while the legacy `buttonAction` supports `setBit`, `resetBit` and `invertBit`. Buttons continue to use `Visible` / `Enabled` tag dynamizations, while the legacy
 `buttonAction` supports `setBit`, `resetBit` and `invertBit`.
 
-For custom button logic, supply `buttonEvents` as an array of `{ "event", "script" }` objects on
-`create_screen_item` or `update_screen_item`. Each `event` must exactly match (case-insensitively)
-an event enum exposed by the loaded TIA Portal Openness version. The worker checks the enum at
-execution time, creates or reuses that event handler, and writes the supplied JavaScript statement
-body into an exported handler function. For example:
+For custom button logic, supply `buttonEvents` on `create_screen_item` or `update_screen_item`.
+Custom scripts use `{ "event", "script" }` entries. The supported typed system-function entry is
+`{ "event": "Press" | "Release", "function": "InvertBitInTag", "tagName", "bitNumber" }`.
+Press and Release are independent: either or both may be supplied, with no automatic assignment
+to the other event. The worker resolves the HMI tag and writes a WinCC Unified event script calling
+`HMIRuntime.Tags.SysFct.InvertBitInTag(tagName, bitNumber)`. Bit numbering starts at zero.
+The available Unified event enum is resolved at execution time, accepting the installed API's
+Press/Pressed and Release/Released spelling. For example:
 
 ```json
 {
@@ -219,11 +222,11 @@ body into an exported handler function. For example:
 }
 ```
 
-The event names above are illustrative: available names vary by TIA Portal version and are
-validated against the actual event enum on the target installation. Scripts are trusted project
-code and execute in WinCC Unified runtime context; validate them before writing. A request can
-contain 1–32 unique event names, each with a nonblank script body of at most 32,768 characters.
-Custom `buttonEvents` cannot be combined with `buttonAction` in the same operation.
+For custom script entries, event names are validated against the actual event enum on the target
+installation. Scripts are trusted project code and execute in WinCC Unified runtime context;
+validate them before writing. A request can contain 1–32 unique event names. Script bodies are
+limited to 32,768 characters. Typed `InvertBitInTag` entries require a nonblank HMI `tagName`
+and zero-based `bitNumber` from 0 to 255.
 
 ### Fields and dependencies
 
