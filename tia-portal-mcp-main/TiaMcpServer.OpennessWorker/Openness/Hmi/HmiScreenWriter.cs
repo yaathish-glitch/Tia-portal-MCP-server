@@ -917,7 +917,8 @@ public static class HmiScreenWriter
 
         // Function parameter expressions are expressions, not raw display strings.
         // String-valued parameters therefore need a quoted string literal (e.g. "TRIAL_2").
-        SetNativeFunctionParameter(parameters, "Tag", $"\\\"{tagName.Replace("\\\\", "\\\\\\\\").Replace("\\\"", "\\\\\\\" )}\\\"");
+        var escapedTagName = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        SetNativeFunctionParameter(parameters, "Tag", $"\\\"{escapedTagName}\\\"");
         SetNativeFunctionParameter(parameters, "Bit number", bitNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
