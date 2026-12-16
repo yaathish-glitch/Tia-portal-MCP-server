@@ -29,7 +29,7 @@ public static class HmiWriteCatalog
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
         ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor borderColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
-        ["update_screen_item"] = Op("screenName itemName", "text backgroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["update_screen_item"] = Op("screenName itemName", "text backgroundColor borderColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
     };
 
     private static readonly (string Name, Func<HmiWriteOperationRequest, object?> Get)[] Fields =
@@ -110,8 +110,8 @@ public static class HmiWriteCatalog
                 if (r.Width <= 0 || r.Height <= 0) Error("'width' and 'height' must be positive.");
                 if (r.ItemType is "button" or "text" && string.IsNullOrWhiteSpace(r.Text)) Error("'text' is required for button and text items.");
                 if (r.Text is not null && r.ItemType is not ("button" or "text")) Error("'text' is currently supported only for button and text items.");
-                if (r.BackgroundColor is not null && r.ItemType is not ("button" or "rectangle" or "ellipse" or "circle")) Error("'backgroundColor' is supported only for button, rectangle, and ellipse/circle items.");
-                if (r.BorderColor is not null && r.ItemType is not ("rectangle" or "ellipse" or "circle")) Error("'borderColor' is supported only for rectangle and ellipse/circle items.");
+                if (r.BackgroundColor is not null && r.ItemType is not ("button" or "rectangle" or "ellipse" or "circle" or "text")) Error("'backgroundColor' is supported for buttons, basic shapes, and text boxes.");
+                if (r.BorderColor is not null && r.ItemType is not ("rectangle" or "ellipse" or "circle" or "text")) Error("'borderColor' is supported for rectangles, ellipses/circles, and text boxes.");
                 if (r.BackgroundColor is not null && !IsHtmlColor(r.BackgroundColor)) Error("'backgroundColor' must be a named HTML color or a hex color such as #RRGGBB.");
                 if (r.BorderColor is not null && !IsHtmlColor(r.BorderColor)) Error("'borderColor' must be a named HTML color or a hex color such as #RRGGBB.");
                 if (r.ButtonBackgroundDynamization is not null && r.ItemType != "button") Error("'buttonBackgroundDynamization' is supported only for button items.");
