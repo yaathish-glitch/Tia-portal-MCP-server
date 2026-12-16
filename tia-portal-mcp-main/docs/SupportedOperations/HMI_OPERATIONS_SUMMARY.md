@@ -196,12 +196,12 @@ or `"Enabled"` requests a tag dynamization for that property. Buttons continue t
 
 For custom button logic, supply `buttonEvents` on `create_screen_item` or `update_screen_item`.
 Custom scripts use `{ "event", "script" }` entries. The supported typed system-function entry is
-`{ "event": "Press" | "Release", "function": "InvertBitInTag", "tagName", "bitNumber" }`.
-Press and Release are independent: either or both may be supplied, with no automatic assignment
+`{ "event": "Down" | "Up", "function": "InvertBitInTag", "tagName", "bitNumber" }`.
+Down and Up are native Unified button events (press and release); either or both may be supplied
 to the other event. The worker resolves the HMI tag and writes a WinCC Unified event script calling
 `HMIRuntime.Tags.SysFct.InvertBitInTag(tagName, bitNumber)`. Bit numbering starts at zero.
 The available Unified event enum is resolved at execution time, accepting the installed API's
-Press/Pressed and Release/Released spelling. For example:
+Down/Up and legacy Press/Pressed or Release/Released aliases are resolved against the installed Openness event enum. For example:
 
 ```json
 {
