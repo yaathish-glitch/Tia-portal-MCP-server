@@ -747,9 +747,9 @@ public static class HmiScreenWriter
                 if (functionValue != "InvertBitInTag")
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         "'buttonEvents.function' currently supports only InvertBitInTag.");
-                if (eventNameValue is not ("Press" or "Release"))
+                if (eventNameValue is not ("Press" or "Release" or "Down" or "Up"))
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'InvertBitInTag' is currently available only for Press or Release events.");
+                        "'InvertBitInTag' is currently available only for Down or Up (press/release) events.");
                 if (string.IsNullOrWhiteSpace(tagNameValue) || bitNumberValue is null)
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         "'InvertBitInTag' requires tagName and bitNumber.");
@@ -757,9 +757,14 @@ public static class HmiScreenWriter
                 var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
                 var escapedTagName = tag.Name.Replace("\\", "\\\\").Replace("\"", "\\\"");
                 scriptBody = $"HMIRuntime.Tags.SysFct.InvertBitInTag(\"{escapedTagName}\", {bitNumber});";
-                var aliases = eventNameValue == "Press"
-                    ? new[] { "Press", "Pressed" }
-                    : new[] { "Release", "Released" };
+                var aliases = eventNameValue switch
+                {
+                    "Press" => new[] { "Press", "Pressed", "Down" },
+                    "Release" => new[] { "Release", "Released", "Up" },
+                    "Down" => new[] { "Down", "Press", "Pressed" },
+                    "Up" => new[] { "Up", "Release", "Released" },
+                    _ => Array.Empty<string>()
+                };
                 eventLookup = aliases.FirstOrDefault(alias =>
                     available.Any(name => string.Equals(name, alias, StringComparison.OrdinalIgnoreCase)))
                     ?? eventNameValue;
