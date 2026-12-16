@@ -12,7 +12,7 @@ public static class HmiWriteDispatch
         var software = owner.Software;
         try
         {
-            return method switch
+            var outcome = method switch
             {
                 "hmi_create_tag_table" => HmiTagTableWriter.Create(software, write),
                 "hmi_update_tag_table" => HmiTagTableWriter.Update(software, write),
@@ -28,7 +28,35 @@ public static class HmiWriteDispatch
                 "hmi_update_screen_item" => HmiScreenWriter.UpdateItem(project, software, write),
                 _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, $"Unsupported HMI worker method '{method}'."),
             };
+
+            // Persist screen-item engineering changes immediately. This uses the open
+            // Project/LocalSession Save() API and never closes or reopens the user's project.
+            if (method is "hmi_create_screen_item" or "hmi_update_screen_item")
+                SaveEngineeringProject(project);
+
+            return outcome;
         }
         finally { HmiSnapshotStore.Shared.DropFor(project, software); }
+    }
+    
+    private static void SaveEngineeringProject(ProjectBase project)
+    {
+        var save = project.GetType().GetMethod("Save",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public,
+            binder: null, types: Type.EmptyTypes, modifiers: null);
+        if (save is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The active engineering root '{project.GetType().FullName}' does not expose the TIA Portal Openness Save() method. " +
+                "The screen-item change may already be applied in memory but was not saved to disk.");
+
+        try
+        {
+            save.Invoke(project, null);
+        }
+        catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
     }
 }
