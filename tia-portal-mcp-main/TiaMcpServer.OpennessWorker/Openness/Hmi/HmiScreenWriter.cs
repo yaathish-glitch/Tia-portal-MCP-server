@@ -18,10 +18,10 @@ public static class HmiScreenWriter
     private static readonly IReadOnlyDictionary<string, string> ItemTypes = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["button"] = "Siemens.Engineering.HmiUnified.ModernUI.Base.HmiButton",
-        ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiRectangle",
-        ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiEllipse",
-        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiEllipse",
-        ["text"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiTextBox",
+        ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiRectangle",
+        ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiEllipse",
+        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiCircle",
+        ["text"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiTextBox",
         ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
     };
 
@@ -189,10 +189,25 @@ public static class HmiScreenWriter
             var type = ResolveScreenItemType(write.ItemType!, fullName);
             HmiScreenItemBase? item = null;
             Set(outcome, "Create", () => item = CreateItemNative(screen.ScreenItems, type, write.ItemName!));
-            Set(outcome, "Left", () => ((IEngineeringObject)item!).SetAttribute("Left", write.Left!.Value));
-            Set(outcome, "Top", () => ((IEngineeringObject)item!).SetAttribute("Top", write.Top!.Value));
-            Set(outcome, "Width", () => ((IEngineeringObject)item!).SetAttribute("Width", checked((uint)write.Width!.Value)));
-            Set(outcome, "Height", () => ((IEngineeringObject)item!).SetAttribute("Height", checked((uint)write.Height!.Value)));
+            if (write.ItemType == "circle")
+            {
+                if (write.Width != write.Height)
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        "A circle requires equal width and height. Use itemType 'ellipse' for a non-square shape.");
+                var radius = checked((uint)(write.Width!.Value / 2));
+                var centerX = checked(write.Left!.Value + (int)radius);
+                var centerY = checked(write.Top!.Value + (int)radius);
+                Set(outcome, "CenterX", () => ((IEngineeringObject)item!).SetAttribute("CenterX", centerX));
+                Set(outcome, "CenterY", () => ((IEngineeringObject)item!).SetAttribute("CenterY", centerY));
+                Set(outcome, "Radius", () => ((IEngineeringObject)item!).SetAttribute("Radius", radius));
+            }
+            else
+            {
+                Set(outcome, "Left", () => ((IEngineeringObject)item!).SetAttribute("Left", write.Left!.Value));
+                Set(outcome, "Top", () => ((IEngineeringObject)item!).SetAttribute("Top", write.Top!.Value));
+                Set(outcome, "Width", () => ((IEngineeringObject)item!).SetAttribute("Width", checked((uint)write.Width!.Value)));
+                Set(outcome, "Height", () => ((IEngineeringObject)item!).SetAttribute("Height", checked((uint)write.Height!.Value)));
+            }
 
             if (write.BackgroundColor is not null)
             {
@@ -276,7 +291,7 @@ public static class HmiScreenWriter
         // Shape color writes are separate from the I/O-field property pipeline.
         if (write.BackgroundColor is not null)
         {
-            if (!IsItem(item, "HmiButton") && !IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse"))
+            if (!IsItem(item, "HmiButton") && !IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse") && !IsItem(item, "HmiCircle"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "'backgroundColor' updates are supported only for buttons, rectangles and ellipses/circles.");
             var backgroundColor = ColorTranslator.FromHtml(write.BackgroundColor);
@@ -284,7 +299,7 @@ public static class HmiScreenWriter
         }
         if (write.BorderColor is not null)
         {
-            if (!IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse"))
+            if (!IsItem(item, "HmiRectangle") && !IsItem(item, "HmiEllipse") && !IsItem(item, "HmiCircle"))
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "'borderColor' updates are supported only for rectangles and ellipses/circles.");
             var borderColor = ColorTranslator.FromHtml(write.BorderColor);
