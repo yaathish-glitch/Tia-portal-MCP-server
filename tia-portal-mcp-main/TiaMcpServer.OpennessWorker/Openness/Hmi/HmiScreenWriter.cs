@@ -780,7 +780,7 @@ public static class HmiScreenWriter
                     eventName, StringComparison.OrdinalIgnoreCase));
             var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptBody}\\n}}");
+            SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{scriptBody}\n}}");
         }
     }
 
