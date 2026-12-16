@@ -827,20 +827,128 @@ public static class HmiScreenWriter
         if (script?.CanWrite != true || script.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
+        if (action == "invertBit")
+        {
+            // Native function-list configuration is available through the SiVArc
+            // function-composition API in TIA Portal V21.1+. It is intentionally
+            // discovered by reflection so the worker remains loadable on V21.0.
+            // V21 Update 2 does not expose this API; fail clearly instead of writing
+            // JavaScript that only imitates the native function-list entry.
+            BindNativeInvertBitFunction(item, tag.Name, 0);
+            return;
+        }
+
+        var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
+        if (script?.CanWrite != true || script.PropertyType != typeof(string))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
         script.SetValue(handler, ButtonScript(item.Name, eventName, tag.Name, action));
+    }
+
+    private static void BindNativeInvertBitFunction(HmiScreenItemBase item, string tagName, int bitNumber)
+    {
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        var pluginProviderType = assemblies.SelectMany(GetLoadableTypes)
+            .FirstOrDefault(type => type.Name == "PluginProvider");
+        if (pluginProviderType is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Native button function-list configuration is not exposed by the loaded TIA Portal Openness API. " +
+                "The SiVArc Function Composition API required for native InvertBitInTag configuration is available in newer V21.1 APIs, not verified in V21 Update 2.");
+
+        var getService = item.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 0);
+        if (getService is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The loaded HMI screen item does not expose GetService<T>() for native function-list access.");
+
+        var provider = getService.MakeGenericMethod(pluginProviderType).Invoke(item, null)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "TIA Portal did not return the native PluginProvider service for this button.");
+        var events = pluginProviderType.GetProperty("Events", BindingFlags.Instance | BindingFlags.Public)?.GetValue(provider)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native PluginProvider does not expose Events.");
+
+        var find = events.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Find" && method.GetParameters().Length == 1);
+        if (find is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native event composition does not expose Find(eventType).");
+
+        var eventParameterType = find.GetParameters()[0].ParameterType;
+        object eventKey;
+        if (eventParameterType.IsEnum)
+        {
+            var pressName = Enum.GetNames(eventParameterType).FirstOrDefault(name =>
+                string.Equals(name, "Press", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Pressed", StringComparison.OrdinalIgnoreCase));
+            if (pressName is null)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The native event API does not expose a Press event.");
+            eventKey = Enum.Parse(eventParameterType, pressName);
+        }
+        else if (eventParameterType == typeof(string))
+            eventKey = "Press";
+        else
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"Unsupported native event key type '{eventParameterType.FullName}'.");
+
+        var pressEvent = find.Invoke(events, new[] { eventKey })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native event composition did not return the button Press event.");
+        var functions = pressEvent.GetType().GetProperty("Functions", BindingFlags.Instance | BindingFlags.Public)?.GetValue(pressEvent)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native Press event does not expose a Functions composition.");
+
+        var createFunction = functions.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "CreateSystemFunction" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType.IsEnum)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native function composition does not expose CreateSystemFunction(SystemFunctionName).");
+
+        var functionEnum = createFunction.GetParameters()[0].ParameterType;
+        var functionName = Enum.GetNames(functionEnum).FirstOrDefault(name =>
+            string.Equals(name, "InvertBitInTag", StringComparison.OrdinalIgnoreCase));
+        if (functionName is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native system-function catalog does not expose InvertBitInTag.");
+
+        var function = createFunction.Invoke(functions, new[] { Enum.Parse(functionEnum, functionName) })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                "TIA Portal did not create the native InvertBitInTag function.");
+        var parameters = function.GetType().GetProperty("Parameters", BindingFlags.Instance | BindingFlags.Public)?.GetValue(function)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The native InvertBitInTag function does not expose Parameters.");
+
+        SetNativeFunctionParameter(parameters, "Tag", tagName);
+        SetNativeFunctionParameter(parameters, "Bit number", bitNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private static void SetNativeFunctionParameter(object parameters, string parameterName, string expression)
+    {
+        var find = parameters.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "Find" && method.GetParameters().Length == 1
+                && method.GetParameters()[0].ParameterType == typeof(string));
+        var parameter = find?.Invoke(parameters, new object[] { parameterName })
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The native function parameter '{parameterName}' was not found.");
+        var valueExpression = parameter.GetType().GetProperty("ValueExpression", BindingFlags.Instance | BindingFlags.Public);
+        if (valueExpression?.CanWrite != true || valueExpression.PropertyType != typeof(string))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The native function parameter '{parameterName}' does not expose writable ValueExpression.");
+        valueExpression.SetValue(parameter, expression);
     }
 
     private static string ButtonScript(string itemName, string eventName, string tagName, string action)
     {
-        var tag = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        var tag = tagName.Replace("\\\\", "\\\\\\\\").Replace("\\\"", "\\\\\\"");
         var body = action switch
         {
-            "setBit" => $"Tags(\"{tag}\").Write(true);",
-            "resetBit" => $"Tags(\"{tag}\").Write(false);",
-            "invertBit" => $"HMIRuntime.Tags.SysFct.InvertBitInTag(\"{tag}\", 0);",
-            _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit, resetBit, or invertBit."),
+            "setBit" => $"Tags(\\\"{tag}\\\").Write(true);",
+            "resetBit" => $"Tags(\\\"{tag}\\\").Write(false);",
+            _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit or resetBit when using script handlers."),
         };
-        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\n    {body}\n}}";
+        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\\n    {body}\\n}}";
     }
 
     private static HmiScreen CreateScreenNative(HmiScreenComposition screens, string name)
