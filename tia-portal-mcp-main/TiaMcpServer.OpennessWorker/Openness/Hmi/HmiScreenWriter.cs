@@ -747,27 +747,19 @@ public static class HmiScreenWriter
                 if (functionValue != "InvertBitInTag")
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         "'buttonEvents.function' currently supports only InvertBitInTag.");
-                if (eventNameValue is not ("Press" or "Release" or "Down" or "Up"))
+                if (eventNameValue is not ("Press" or "Down"))
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'InvertBitInTag' is currently available only for Down or Up (press/release) events.");
+                        "'InvertBitInTag' is configured as a native function only for the button Press/Down event. Release/Up is not supported by this operation.");
                 if (string.IsNullOrWhiteSpace(tagNameValue) || bitNumberValue is null)
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         "'InvertBitInTag' requires tagName and bitNumber.");
                 var bitNumber = Convert.ToInt32(bitNumberValue, System.Globalization.CultureInfo.InvariantCulture);
+                if (bitNumber < 0 || bitNumber > 63)
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        "'InvertBitInTag' bitNumber must be between 0 and 63.");
                 var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
-                var escapedTagName = tag.Name.Replace("\\", "\\\\").Replace("\"", "\\\"");
-                scriptBody = $"HMIRuntime.Tags.SysFct.InvertBitInTag(\"{escapedTagName}\", {bitNumber});";
-                var aliases = eventNameValue switch
-                {
-                    "Press" => new[] { "Press", "Pressed", "Down" },
-                    "Release" => new[] { "Release", "Released", "Up" },
-                    "Down" => new[] { "Down", "Press", "Pressed" },
-                    "Up" => new[] { "Up", "Release", "Released" },
-                    _ => Array.Empty<string>()
-                };
-                eventLookup = aliases.FirstOrDefault(alias =>
-                    available.Any(name => string.Equals(name, alias, StringComparison.OrdinalIgnoreCase)))
-                    ?? eventNameValue;
+                BindNativeInvertBitFunction(item, tag.Name, bitNumber, eventNameValue);
+                continue;
             }
             if (scriptBody is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
@@ -802,7 +794,7 @@ public static class HmiScreenWriter
         var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
         if (action == "invertBit")
         {
-            BindNativeInvertBitFunction(item, tag.Name, 0);
+            BindNativeInvertBitFunction(item, tag.Name, 0, "Press");
             return;
         }
 
@@ -846,7 +838,7 @@ public static class HmiScreenWriter
                 "TIA Portal did not retain the requested button event ScriptCode.");
     }
 
-    private static void BindNativeInvertBitFunction(HmiScreenItemBase item, string tagName, int bitNumber)
+    private static void BindNativeInvertBitFunction(HmiScreenItemBase item, string tagName, int bitNumber, string requestedEvent)
     {
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
         var pluginProviderType = assemblies.SelectMany(GetLoadableTypes)
@@ -880,16 +872,18 @@ public static class HmiScreenWriter
         object eventKey;
         if (eventParameterType.IsEnum)
         {
-            var pressName = Enum.GetNames(eventParameterType).FirstOrDefault(name =>
-                string.Equals(name, "Press", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Pressed", StringComparison.OrdinalIgnoreCase));
+            var eventAliases = requestedEvent.Equals("Down", StringComparison.OrdinalIgnoreCase)
+                ? new[] { "Down", "Press", "Pressed" }
+                : new[] { "Press", "Pressed", "Down" };
+            var pressName = eventAliases.Select(alias => Enum.GetNames(eventParameterType).FirstOrDefault(name =>
+                string.Equals(name, alias, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(name => name is not null);
             if (pressName is null)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The native event API does not expose a Press event.");
             eventKey = Enum.Parse(eventParameterType, pressName);
         }
         else if (eventParameterType == typeof(string))
-            eventKey = "Press";
+            eventKey = requestedEvent.Equals("Down", StringComparison.OrdinalIgnoreCase) ? "Down" : "Press";
         else
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"Unsupported native event key type '{eventParameterType.FullName}'.");
@@ -921,7 +915,9 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The native InvertBitInTag function does not expose Parameters.");
 
-        SetNativeFunctionParameter(parameters, "Tag", tagName);
+        // Function parameter expressions are expressions, not raw display strings.
+        // String-valued parameters therefore need a quoted string literal (e.g. "TRIAL_2").
+        SetNativeFunctionParameter(parameters, "Tag", $"\\\"{tagName.Replace("\\\\", "\\\\\\\\").Replace("\\\"", "\\\\\\\" )}\\\"");
         SetNativeFunctionParameter(parameters, "Bit number", bitNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
