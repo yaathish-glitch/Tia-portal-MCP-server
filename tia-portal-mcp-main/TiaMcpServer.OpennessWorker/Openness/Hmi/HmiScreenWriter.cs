@@ -779,12 +779,8 @@ public static class HmiScreenWriter
                 string.Equals(handler.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)?.ToString(),
                     eventName, StringComparison.OrdinalIgnoreCase));
             var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
-            var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
-            if (script?.CanWrite != true || script.PropertyType != typeof(string))
-                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            script.SetValue(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptBody}\\n}}");
+            SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\\n{scriptBody}\\n}}");
         }
     }
 
@@ -829,11 +825,25 @@ public static class HmiScreenWriter
             string.Equals(h.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(h)?.ToString(),
                 eventName, StringComparison.OrdinalIgnoreCase));
         var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
-        var script = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public);
-        if (script?.CanWrite != true || script.PropertyType != typeof(string))
+        SetButtonEventScript(handler, ButtonScript(item.Name, eventName, tag.Name, action));
+    }
+
+    // In Unified Openness, EventHandler.Script is an IHmiScript object, not a string.
+    // The event source is written through IHmiScript.ScriptCode.
+    private static void SetButtonEventScript(object handler, string scriptCode)
+    {
+        var scriptContainer = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The button event handler does not expose its IHmiScript Script object.");
+        var scriptCodeProperty = scriptContainer.GetType().GetProperty("ScriptCode", BindingFlags.Instance | BindingFlags.Public);
+        if (scriptCodeProperty?.CanWrite != true || scriptCodeProperty.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose a writable string Script on the button event handler.");
-        script.SetValue(handler, ButtonScript(item.Name, eventName, tag.Name, action));
+                $"The button event IHmiScript object '{scriptContainer.GetType().FullName}' does not expose writable string ScriptCode.");
+        scriptCodeProperty.SetValue(scriptContainer, scriptCode);
+        var actual = scriptCodeProperty.GetValue(scriptContainer) as string;
+        if (!string.Equals(actual, scriptCode, StringComparison.Ordinal))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                "TIA Portal did not retain the requested button event ScriptCode.");
     }
 
     private static void BindNativeInvertBitFunction(HmiScreenItemBase item, string tagName, int bitNumber)
