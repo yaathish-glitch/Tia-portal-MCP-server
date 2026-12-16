@@ -837,7 +837,7 @@ public static class HmiScreenWriter
         {
             "setBit" => $"Tags(\"{tag}\").Write(true);",
             "resetBit" => $"Tags(\"{tag}\").Write(false);",
-            "invertBit" => $"const tag = Tags(\"{tag}\");\n    tag.Read();\n    tag.Write(!tag.Value);",
+            "invertBit" => $"HMIRuntime.Tags.SysFct.InvertBitInTag(\"{tag}\", 0);",
             _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit, resetBit, or invertBit."),
         };
         return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\n    {body}\n}}";
