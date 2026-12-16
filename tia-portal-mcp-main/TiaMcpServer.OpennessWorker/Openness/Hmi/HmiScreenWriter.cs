@@ -936,14 +936,14 @@ public static class HmiScreenWriter
 
     private static string ButtonScript(string itemName, string eventName, string tagName, string action)
     {
-        var tag = tagName.Replace("\\\\", "\\\\\\\\").Replace("\\\"", "\\\\\\"");
+        var tag = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
         var body = action switch
         {
-            "setBit" => $"Tags(\\\"{tag}\\\").Write(true);",
-            "resetBit" => $"Tags(\\\"{tag}\\\").Write(false);",
+            "setBit" => $"Tags(\"{tag}\").Write(true);",
+            "resetBit" => $"Tags(\"{tag}\").Write(false);",
             _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit or resetBit when using script handlers."),
         };
-        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\\n    {body}\\n}}";
+        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\n    {body}\n}}";
     }
 
     private static HmiScreen CreateScreenNative(HmiScreenComposition screens, string name)
