@@ -20,7 +20,7 @@ public static class HmiScreenWriter
         ["button"] = "Siemens.Engineering.HmiUnified.ModernUI.Base.HmiButton",
         ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiRectangle",
         ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiEllipse",
-        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiCircle",
+        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiEllipse",
         ["text"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiTextBox",
         ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
     };
@@ -189,17 +189,22 @@ public static class HmiScreenWriter
             var type = ResolveScreenItemType(write.ItemType!, fullName);
             HmiScreenItemBase? item = null;
             Set(outcome, "Create", () => item = CreateItemNative(screen.ScreenItems, type, write.ItemName!));
-            if (write.ItemType == "circle")
+            if (write.ItemType is "circle" or "ellipse")
             {
-                if (write.Width != write.Height)
+                if (write.ItemType == "circle" && write.Width != write.Height)
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         "A circle requires equal width and height. Use itemType 'ellipse' for a non-square shape.");
-                var radius = checked((uint)(write.Width!.Value / 2));
-                var centerX = checked(write.Left!.Value + (int)radius);
-                var centerY = checked(write.Top!.Value + (int)radius);
+
+                // Unified HmiEllipse does not expose Left/Top/Width/Height through Openness.
+                // Its native geometry is defined by center coordinates and X/Y radii.
+                var radiusX = checked((uint)(write.Width!.Value / 2));
+                var radiusY = checked((uint)(write.Height!.Value / 2));
+                var centerX = checked(write.Left!.Value + (int)radiusX);
+                var centerY = checked(write.Top!.Value + (int)radiusY);
                 Set(outcome, "CenterX", () => ((IEngineeringObject)item!).SetAttribute("CenterX", centerX));
                 Set(outcome, "CenterY", () => ((IEngineeringObject)item!).SetAttribute("CenterY", centerY));
-                Set(outcome, "Radius", () => ((IEngineeringObject)item!).SetAttribute("Radius", radius));
+                Set(outcome, "RadiusX", () => ((IEngineeringObject)item!).SetAttribute("RadiusX", radiusX));
+                Set(outcome, "RadiusY", () => ((IEngineeringObject)item!).SetAttribute("RadiusY", radiusY));
             }
             else
             {
