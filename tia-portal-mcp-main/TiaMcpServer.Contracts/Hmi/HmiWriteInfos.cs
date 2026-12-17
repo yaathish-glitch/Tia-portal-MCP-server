@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -5,16 +6,20 @@ namespace TiaMcpServer.Contracts.Hmi;
 
 public sealed class HmiButtonEventInfo
 {
+    [Description("Exact WinCC Unified event name. For Function=SetTagValue, use exactly 'Press'. Do not substitute Click left mouse button, Tapped, Down, Press key, or any other event.")]
     public string Event { get; set; } = string.Empty;
     /// <summary>JavaScript statements executed when the selected Unified HMI event fires.</summary>
     public string Script { get; set; } = string.Empty;
     /// <summary>Optional built-in Unified system function. Supports InvertBitInTag and SetTagValue.</summary>
+    [Description("Native WinCC Unified system function name. Use 'SetTagValue' to assign a value through the button event function list, not JavaScript.")]
     public string? Function { get; set; }
     /// <summary>HMI tag argument for the selected system function.</summary>
+    [Description("Existing HMI tag name. For SetTagValue, this is the Tag parameter.")]
     public string? TagName { get; set; }
     /// <summary>Zero-based bit index for InvertBitInTag.</summary>
     public int? BitNumber { get; set; }
     /// <summary>Value to assign when Function is SetTagValue. Accepts a JSON string, number, or boolean.</summary>
+    [Description("Value parameter for SetTagValue. Supply a JSON number such as 1, a string, or a boolean.")]
     public System.Text.Json.JsonElement? Value { get; set; }
 }
 
