@@ -946,9 +946,8 @@ public static class HmiScreenWriter
         // falsely reports that native function-list configuration is unavailable.
         var sivarcAssembly = EnsureSiVarcAssemblyLoaded();
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-        var pluginProviderType = assemblies.SelectMany(GetLoadableTypes)
-            .FirstOrDefault(type => type.Name == "PluginProvider"
-                && type.Namespace?.IndexOf("Sivarc", StringComparison.OrdinalIgnoreCase) >= 0);
+        var pluginProviderType = GetLoadableTypes(sivarcAssembly!)
+            .FirstOrDefault(type => type.Name == "PluginProvider");
         if (pluginProviderType is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"SiVArc assembly '{sivarcAssembly?.FullName ?? "not loaded"}' was found, but it does not expose PluginProvider. " +
