@@ -144,14 +144,34 @@ public static class HmiWriteCatalog
                     }
                     else
                     {
-                        if (handler.Function != "InvertBitInTag")
-                            Error("'buttonEvents.function' currently supports only InvertBitInTag.");
-                        if (handler.Event is not ("Press" or "Release" or "Down" or "Up"))
-                            Error("'InvertBitInTag' is currently available only for Down or Up (press/release) events.");
-                        if (string.IsNullOrWhiteSpace(handler.TagName))
-                            Error("'InvertBitInTag' requires tagName.");
-                        if (handler.BitNumber is null || handler.BitNumber < 0 || handler.BitNumber > 255)
-                            Error("'InvertBitInTag' requires bitNumber from 0 to 255.");
+                        if (handler.Function == "InvertBitInTag")
+                        {
+                            if (handler.Event is not ("Press" or "Release" or "Down" or "Up"))
+                                Error("'InvertBitInTag' is currently available only for press/release events.");
+                            if (string.IsNullOrWhiteSpace(handler.TagName))
+                                Error("'InvertBitInTag' requires tagName.");
+                            if (handler.BitNumber is null || handler.BitNumber < 0 || handler.BitNumber > 255)
+                                Error("'InvertBitInTag' requires bitNumber from 0 to 255.");
+                            if (handler.Value is not null)
+                                Error("'InvertBitInTag' does not accept value.");
+                        }
+                        else if (handler.Function == "SetTagValue")
+                        {
+                            // Do not alias Click/Tapped/Down/Press-key events: this function must be
+                            // attached to the actual WinCC Unified Press event requested by the caller.
+                            if (handler.Event != "Press")
+                                Error("'SetTagValue' requires the exact 'Press' event. Click, Tapped, Down, Release and other events are not substitutes.");
+                            if (string.IsNullOrWhiteSpace(handler.TagName))
+                                Error("'SetTagValue' requires tagName.");
+                            if (handler.Value is null || handler.Value.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.Array or JsonValueKind.Object)
+                                Error("'SetTagValue' requires value as a JSON string, number, or boolean.");
+                            if (handler.BitNumber is not null)
+                                Error("'SetTagValue' does not accept bitNumber.");
+                        }
+                        else
+                        {
+                            Error("'buttonEvents.function' supports only InvertBitInTag and SetTagValue.");
+                        }
                         if (!string.IsNullOrWhiteSpace(handler.Script))
                             Error("A button event entry cannot combine function with a custom script.");
                     }
@@ -306,7 +326,7 @@ public static class HmiWriteCatalog
             ButtonAction = r.ButtonAction,
             ButtonEvents = r.ButtonEvents?.Select(e => new HmiButtonEventInfo
             {
-                Event = e.Event, Script = e.Script, Function = e.Function, TagName = e.TagName, BitNumber = e.BitNumber
+                Event = e.Event, Script = e.Script, Function = e.Function, TagName = e.TagName, BitNumber = e.BitNumber, Value = e.Value
             }).ToList(),
             IoFieldProperties = r.IoFieldProperties,
             NewName = r.NewName,
