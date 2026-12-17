@@ -969,9 +969,11 @@ public static class HmiScreenWriter
         object eventKey;
         if (eventParameterType.IsEnum)
         {
+            // A requested Press must never silently fall back to Down (or any mouse-click event).
+            // Pressed is retained only as an API spelling alias for the same press action.
             var eventAliases = requestedEvent.Equals("Down", StringComparison.OrdinalIgnoreCase)
-                ? new[] { "Down", "Press", "Pressed" }
-                : new[] { "Press", "Pressed", "Down" };
+                ? new[] { "Down" }
+                : new[] { "Press", "Pressed" };
             var eventName = eventAliases.Select(alias => Enum.GetNames(eventParameterType).FirstOrDefault(name =>
                 string.Equals(name, alias, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(name => name is not null);
             if (eventName is null)
