@@ -20,7 +20,7 @@ public static class HmiScreenWriter
         ["button"] = "Siemens.Engineering.HmiUnified.ModernUI.Base.HmiButton",
         ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiRectangle",
         ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiEllipse",
-        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiCircle",
+        ["circle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiCircle",
         ["text"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiTextBox",
         ["ioField"] = "Siemens.Engineering.HmiUnified.ModernUI.Widgets.HmiIOField",
     };
