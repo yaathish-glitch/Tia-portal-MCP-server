@@ -18,7 +18,7 @@ public static class HmiScreenWriter
     private static readonly IReadOnlyDictionary<string, string> ItemTypes = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["button"] = "Siemens.Engineering.HmiUnified.ModernUI.Base.HmiButton",
-        ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiRectangle",
+        ["rectangle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiRectangle",
         ["ellipse"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiEllipse",
         ["circle"] = "Siemens.Engineering.HmiUnified.UI.Shapes.HmiCircle",
         ["text"] = "Siemens.Engineering.HmiUnified.UI.Base.HmiTextBox",
