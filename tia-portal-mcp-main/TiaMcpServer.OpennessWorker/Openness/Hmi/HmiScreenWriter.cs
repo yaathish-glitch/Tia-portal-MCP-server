@@ -802,22 +802,47 @@ public static class HmiScreenWriter
             string eventLookup = eventNameValue;
             if (functionValue is not null)
             {
-                if (functionValue != "InvertBitInTag")
-                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'buttonEvents.function' currently supports only InvertBitInTag.");
                 if (eventNameValue is not ("Press" or "Down"))
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'InvertBitInTag' is configured as a native function only for the button Press/Down event. Release/Up is not supported by this operation.");
-                if (string.IsNullOrWhiteSpace(tagNameValue) || bitNumberValue is null)
-                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'InvertBitInTag' requires tagName and bitNumber.");
-                var bitNumber = Convert.ToInt32(bitNumberValue, System.Globalization.CultureInfo.InvariantCulture);
-                if (bitNumber < 0 || bitNumber > 63)
-                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'InvertBitInTag' bitNumber must be between 0 and 63.");
-                var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
-                BindNativeInvertBitFunction(item, tag.Name, bitNumber, eventNameValue);
-                continue;
+                        $"'{functionValue}' is configured as a native function only for the button Press/Down event.");
+
+                if (functionValue == "InvertBitInTag")
+                {
+                    if (string.IsNullOrWhiteSpace(tagNameValue) || bitNumberValue is null)
+                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                            "'InvertBitInTag' requires tagName and bitNumber.");
+                    var bitNumber = Convert.ToInt32(bitNumberValue, System.Globalization.CultureInfo.InvariantCulture);
+                    if (bitNumber < 0 || bitNumber > 63)
+                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                            "'InvertBitInTag' bitNumber must be between 0 and 63.");
+                    var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
+                    BindNativeInvertBitFunction(item, tag.Name, bitNumber, eventNameValue);
+                    continue;
+                }
+
+                if (functionValue == "SetTagValue")
+                {
+                    if (string.IsNullOrWhiteSpace(tagNameValue))
+                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                            "'SetTagValue' requires tagName.");
+                    var valueElement = entryType.GetProperty("Value", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+                    if (valueElement is not System.Text.Json.JsonElement jsonValue ||
+                        jsonValue.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined)
+                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                            "'SetTagValue' requires a non-null JSON value.");
+                    var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
+                    var expression = NativeFunctionValueExpression(jsonValue);
+                    BindNativeButtonSystemFunction(item, "SetTagValue", eventNameValue,
+                        new Dictionary<string, string>
+                        {
+                            ["Tag"] = QuoteFunctionString(tag.Name),
+                            ["Value"] = expression
+                        });
+                    continue;
+                }
+
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"'buttonEvents.function' does not support '{functionValue}'. Supported functions: InvertBitInTag, SetTagValue.");
             }
             if (scriptBody is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
@@ -898,13 +923,27 @@ public static class HmiScreenWriter
 
     private static void BindNativeInvertBitFunction(HmiScreenItemBase item, string tagName, int bitNumber, string requestedEvent)
     {
+        BindNativeButtonSystemFunction(item, "InvertBitInTag", requestedEvent, new Dictionary<string, string>
+        {
+            ["Tag"] = QuoteFunctionString(tagName),
+            ["Bit number"] = bitNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        });
+    }
+
+    /// <summary>
+    /// Creates a native WinCC Unified system function on the requested button event.
+    /// Shared by native function handlers to keep existing InvertBitInTag behavior intact.
+    /// </summary>
+    private static void BindNativeButtonSystemFunction(HmiScreenItemBase item, string requestedFunction,
+        string requestedEvent, IReadOnlyDictionary<string, string> parameterExpressions)
+    {
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
         var pluginProviderType = assemblies.SelectMany(GetLoadableTypes)
             .FirstOrDefault(type => type.Name == "PluginProvider");
         if (pluginProviderType is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Native button function-list configuration is not exposed by the loaded TIA Portal Openness API. " +
-                "The SiVArc Function Composition API required for native InvertBitInTag configuration is available in newer V21.1 APIs, not verified in V21 Update 2.");
+                "The SiVArc Function Composition API is required for native system-function configuration.");
 
         var getService = item.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
             .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
@@ -933,12 +972,12 @@ public static class HmiScreenWriter
             var eventAliases = requestedEvent.Equals("Down", StringComparison.OrdinalIgnoreCase)
                 ? new[] { "Down", "Press", "Pressed" }
                 : new[] { "Press", "Pressed", "Down" };
-            var pressName = eventAliases.Select(alias => Enum.GetNames(eventParameterType).FirstOrDefault(name =>
+            var eventName = eventAliases.Select(alias => Enum.GetNames(eventParameterType).FirstOrDefault(name =>
                 string.Equals(name, alias, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(name => name is not null);
-            if (pressName is null)
+            if (eventName is null)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The native event API does not expose a Press event.");
-            eventKey = Enum.Parse(eventParameterType, pressName);
+            eventKey = Enum.Parse(eventParameterType, eventName);
         }
         else if (eventParameterType == typeof(string))
             eventKey = requestedEvent.Equals("Down", StringComparison.OrdinalIgnoreCase) ? "Down" : "Press";
@@ -961,23 +1000,39 @@ public static class HmiScreenWriter
 
         var functionEnum = createFunction.GetParameters()[0].ParameterType;
         var functionName = Enum.GetNames(functionEnum).FirstOrDefault(name =>
-            string.Equals(name, "InvertBitInTag", StringComparison.OrdinalIgnoreCase));
+            string.Equals(name, requestedFunction, StringComparison.OrdinalIgnoreCase));
         if (functionName is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The native system-function catalog does not expose InvertBitInTag.");
+                $"The native system-function catalog does not expose {requestedFunction}.");
 
         var function = createFunction.Invoke(functions, new[] { Enum.Parse(functionEnum, functionName) })
             ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
-                "TIA Portal did not create the native InvertBitInTag function.");
+                $"TIA Portal did not create the native {requestedFunction} function.");
         var parameters = function.GetType().GetProperty("Parameters", BindingFlags.Instance | BindingFlags.Public)?.GetValue(function)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The native InvertBitInTag function does not expose Parameters.");
+                $"The native {requestedFunction} function does not expose Parameters.");
 
-        // Function parameter expressions are expressions, not raw display strings.
-        // String-valued parameters therefore need a quoted string literal (e.g. "TRIAL_2").
-        var escapedTagName = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        SetNativeFunctionParameter(parameters, "Tag", $"\"{escapedTagName}\"");
-        SetNativeFunctionParameter(parameters, "Bit number", bitNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var parameter in parameterExpressions)
+            SetNativeFunctionParameter(parameters, parameter.Key, parameter.Value);
+    }
+
+    private static string QuoteFunctionString(string value)
+    {
+        var escaped = value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return $"\"{escaped}\"";
+    }
+
+    private static string NativeFunctionValueExpression(System.Text.Json.JsonElement value)
+    {
+        return value.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.True => "true",
+            System.Text.Json.JsonValueKind.False => "false",
+            System.Text.Json.JsonValueKind.Number => value.GetRawText(),
+            System.Text.Json.JsonValueKind.String => QuoteFunctionString(value.GetString() ?? string.Empty),
+            _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                "'SetTagValue' value must be a string, number, or boolean JSON value.")
+        };
     }
 
     private static void SetNativeFunctionParameter(object parameters, string parameterName, string expression)
