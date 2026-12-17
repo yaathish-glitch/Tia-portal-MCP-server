@@ -362,6 +362,56 @@ public class HmiWriteCatalogTests
     }
 
     [Fact]
+    public void SetTagValueButtonEvent_RequiresExactPressAndPreservesValueToWorker()
+    {
+        var value = JsonSerializer.SerializeToElement(1);
+        var create = new HmiWriteOperationRequest
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "SHAPES1",
+            ItemName = "BUTTON_SET_TRIAL_2", ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40,
+            ButtonEvents = [new HmiButtonEventInfo
+            {
+                Event = "Press", Function = "SetTagValue", TagName = "TRIAL_2", Value = value
+            }]
+        };
+
+        Assert.True(HmiWriteCatalog.ValidateWrite([create]).IsValid);
+        var workerEvent = Assert.Single(HmiWriteCatalog.ToWorkerRequest(create).ButtonEvents!);
+        Assert.Equal("Press", workerEvent.Event);
+        Assert.Equal("SetTagValue", workerEvent.Function);
+        Assert.Equal("TRIAL_2", workerEvent.TagName);
+        Assert.Equal(JsonValueKind.Number, workerEvent.Value!.Value.ValueKind);
+        Assert.Equal("1", workerEvent.Value.Value.GetRawText());
+
+        foreach (var invalidEvent in new[] { "Click", "Tapped", "Down", "Release", "PressKey", "ClickLeftMouseButton" })
+        {
+            create.ButtonEvents![0].Event = invalidEvent;
+            Assert.False(HmiWriteCatalog.ValidateWrite([create]).IsValid, invalidEvent);
+        }
+    }
+
+    [Fact]
+    public void SetTagValueButtonEvent_RejectsMissingOrUnsupportedValue()
+    {
+        HmiWriteOperationRequest Create(JsonElement? value) => new()
+        {
+            OperationId = "create", Operation = "create_screen_item", ScreenName = "SHAPES1",
+            ItemName = "BUTTON_SET_TRIAL_2", ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40,
+            ButtonEvents = [new HmiButtonEventInfo
+            {
+                Event = "Press", Function = "SetTagValue", TagName = "TRIAL_2", Value = value
+            }]
+        };
+
+        Assert.False(HmiWriteCatalog.ValidateWrite([Create(null)]).IsValid);
+        Assert.False(HmiWriteCatalog.ValidateWrite([Create(JsonSerializer.SerializeToElement((string?)null))]).IsValid);
+        Assert.False(HmiWriteCatalog.ValidateWrite([Create(JsonSerializer.SerializeToElement(new[] { 1, 2 }))]).IsValid);
+        Assert.False(HmiWriteCatalog.ValidateWrite([Create(JsonSerializer.SerializeToElement(new { value = 1 }))]).IsValid);
+        Assert.True(HmiWriteCatalog.ValidateWrite([Create(JsonSerializer.SerializeToElement(true))]).IsValid);
+        Assert.True(HmiWriteCatalog.ValidateWrite([Create(JsonSerializer.SerializeToElement("ON"))]).IsValid);
+    }
+
+    [Fact]
     public void ButtonEvents_RejectInvalidOrConflictingDefinitions()
     {
         HmiWriteOperationRequest Base() => new()
