@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using TiaMcpServer.Contracts.Hmi;
@@ -27,6 +28,7 @@ public sealed class HmiWriteOperationRequest : IOperationBatchItem
     public string? TagProperty { get; set; }
     public string? TagName { get; set; }
     public string? ButtonAction { get; set; }
+    [Description("Configure button event handlers. For native SetTagValue, use exactly { event: 'Press', function: 'SetTagValue', tagName: '<existing HMI tag>', value: 1 }. This creates the native system-function entry on the actual Press event. Never use Click left mouse button or a JavaScript Tapped handler as a substitute.")]
     public List<HmiButtonEventInfo>? ButtonEvents { get; set; }
     public List<HmiIoFieldPropertyChangeInfo>? IoFieldProperties { get; set; }
     public string? NewName { get; set; }
