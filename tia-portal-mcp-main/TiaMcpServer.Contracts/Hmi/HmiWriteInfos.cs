@@ -8,12 +8,14 @@ public sealed class HmiButtonEventInfo
     public string Event { get; set; } = string.Empty;
     /// <summary>JavaScript statements executed when the selected Unified HMI event fires.</summary>
     public string Script { get; set; } = string.Empty;
-    /// <summary>Optional built-in Unified system function. Currently supports InvertBitInTag.</summary>
+    /// <summary>Optional built-in Unified system function. Supports InvertBitInTag and SetTagValue.</summary>
     public string? Function { get; set; }
     /// <summary>HMI tag argument for the selected system function.</summary>
     public string? TagName { get; set; }
     /// <summary>Zero-based bit index for InvertBitInTag.</summary>
     public int? BitNumber { get; set; }
+    /// <summary>Value to assign when Function is SetTagValue. Accepts a JSON string, number, or boolean.</summary>
+    public System.Text.Json.JsonElement? Value { get; set; }
 }
 
 public sealed class HmiButtonBackgroundDynamizationInfo
