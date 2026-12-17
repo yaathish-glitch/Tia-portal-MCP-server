@@ -940,13 +940,19 @@ public static class HmiScreenWriter
     private static void BindNativeButtonSystemFunction(HmiScreenItemBase item, string requestedFunction,
         string requestedEvent, IReadOnlyDictionary<string, string> parameterExpressions)
     {
+        // PluginProvider and the function-composition types live in the separate
+        // Siemens.Engineering.Sivarc assembly. TIA Portal does not necessarily load that
+        // assembly when a Unified screen is opened, so searching only the current AppDomain
+        // falsely reports that native function-list configuration is unavailable.
+        var sivarcAssembly = EnsureSiVarcAssemblyLoaded();
         var assemblies = AppDomain.CurrentDomain.GetAssemblies();
         var pluginProviderType = assemblies.SelectMany(GetLoadableTypes)
-            .FirstOrDefault(type => type.Name == "PluginProvider");
+            .FirstOrDefault(type => type.Name == "PluginProvider"
+                && type.Namespace?.IndexOf("Sivarc", StringComparison.OrdinalIgnoreCase) >= 0);
         if (pluginProviderType is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "Native button function-list configuration is not exposed by the loaded TIA Portal Openness API. " +
-                "The SiVArc Function Composition API is required for native system-function configuration.");
+                $"SiVArc assembly '{sivarcAssembly?.FullName ?? "not loaded"}' was found, but it does not expose PluginProvider. " +
+                "Native button function-list configuration requires a TIA Portal release whose installed SiVArc Openness API supports Unified HMI plug-in events (V21.1 or later).");
 
         var getService = item.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
             .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
@@ -1019,6 +1025,52 @@ public static class HmiScreenWriter
 
         foreach (var parameter in parameterExpressions)
             SetNativeFunctionParameter(parameters, parameter.Key, parameter.Value);
+    }
+
+    /// <summary>
+    /// Loads the optional SiVArc Openness assembly from the same PublicAPI directory as
+    /// Siemens.Engineering.Base. It is intentionally loaded at runtime so the worker can
+    /// still build against the reference stubs and run on installations without SiVArc.
+    /// </summary>
+    private static Assembly? EnsureSiVarcAssemblyLoaded()
+    {
+        var loaded = AppDomain.CurrentDomain.GetAssemblies()
+            .FirstOrDefault(assembly => string.Equals(
+                assembly.GetName().Name, "Siemens.Engineering.Sivarc", StringComparison.OrdinalIgnoreCase));
+        if (loaded is not null)
+            return loaded;
+
+        var directories = new[]
+        {
+            Path.GetDirectoryName(typeof(TiaPortal).Assembly.Location),
+            Path.GetDirectoryName(typeof(HmiSoftware).Assembly.Location),
+            AppDomain.CurrentDomain.BaseDirectory
+        }
+        .Where(directory => !string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+        foreach (var directory in directories)
+        {
+            var candidate = Path.Combine(directory!, "Siemens.Engineering.Sivarc.dll");
+            if (!File.Exists(candidate))
+                continue;
+
+            try
+            {
+                return Assembly.LoadFrom(candidate);
+            }
+            catch (Exception exception) when (exception is FileLoadException
+                or FileNotFoundException or BadImageFormatException)
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"Found SiVArc Openness assembly at '{candidate}', but could not load it: {exception.Message}");
+            }
+        }
+
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            "The Siemens.Engineering.Sivarc.dll assembly was not found beside the loaded TIA Portal Openness assemblies. " +
+            $"Searched: {string.Join("; ", directories)}. Install/enable the SiVArc Openness component for a supported TIA Portal release (Unified HMI plug-in event APIs require V21.1 or later).");
     }
 
     private static string QuoteFunctionString(string value)
