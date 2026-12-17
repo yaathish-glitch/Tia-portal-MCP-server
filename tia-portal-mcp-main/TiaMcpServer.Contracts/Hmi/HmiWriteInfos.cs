@@ -9,6 +9,7 @@ public sealed class HmiButtonEventInfo
     [Description("Exact WinCC Unified event name. For Function=SetTagValue, use exactly 'Press'. Do not substitute Click left mouse button, Tapped, Down, Press key, or any other event.")]
     public string Event { get; set; } = string.Empty;
     /// <summary>JavaScript statements executed when the selected Unified HMI event fires.</summary>
+    [Description("JavaScript event-handler body only. Do not use Script for native SetTagValue; use Function, TagName, and Value instead.")]
     public string Script { get; set; } = string.Empty;
     /// <summary>Optional built-in Unified system function. Supports InvertBitInTag and SetTagValue.</summary>
     [Description("Native WinCC Unified system function name. Use 'SetTagValue' to assign a value through the button event function list, not JavaScript.")]
