@@ -802,6 +802,9 @@ public static class HmiScreenWriter
             string eventLookup = eventNameValue;
             if (functionValue is not null)
             {
+                if (functionValue == "SetTagValue" && eventNameValue != "Press")
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        "'SetTagValue' requires the exact 'Press' event. Click, Tapped, Down, Release, and other events are not substitutes.");
                 if (eventNameValue is not ("Press" or "Down"))
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         $"'{functionValue}' is configured as a native function only for the button Press/Down event.");
