@@ -43,6 +43,8 @@ public static class McpToolRegistration
                 (_, _, message) => NetworkReadTools.Error(ValidationError, message), closeNestedSchemas: false),
             [typeof(PlcReadTools)] = builder => builder.WithClosedTools(typeof(PlcReadTools),
                 (_, _, message) => PlcReadTools.Error(ValidationError, message), closeNestedSchemas: false),
+            [typeof(Hmi.SiVarcDiagnosticTools)] = builder => builder.WithClosedTools(typeof(Hmi.SiVarcDiagnosticTools),
+                (_, _, message) => Hmi.SiVarcDiagnosticTools.Error(message), closeNestedSchemas: false),
             [typeof(Hmi.HmiReadTools)] = builder => builder.WithClosedTools(typeof(Hmi.HmiReadTools),
                 (_, _, message) => Hmi.HmiReadTools.Error(ValidationError, message), closeNestedSchemas: false),
             [typeof(CrossReferences.CrossReferenceReadTools)] = builder => builder.WithClosedTools(
@@ -80,7 +82,7 @@ public static class McpToolRegistration
     {
         _ = McpAccessModeNames.ToName(mode); // Reject an invalid configuration before registration.
         foreach (var type in new[] { typeof(ProjectReadTools), typeof(ProjectBindingTools), typeof(NetworkReadTools), typeof(PlcReadTools),
-                     typeof(Hmi.HmiReadTools), typeof(CrossReferences.CrossReferenceReadTools), typeof(Vci.VciReadTools),
+                     typeof(Hmi.HmiReadTools), typeof(Hmi.SiVarcDiagnosticTools), typeof(CrossReferences.CrossReferenceReadTools), typeof(Vci.VciReadTools),
                      typeof(Library.LibraryReadTools) })
             builder.WithProductionTools(type);
         if (OperationPolicyCatalog.IsCapabilityAllowed(mode, OperationCapability.Compile))
