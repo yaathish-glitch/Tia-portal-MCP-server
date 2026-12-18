@@ -223,6 +223,7 @@ internal static partial class Program
                 "archive_project"     => ArchiveProject(request),
                 "close_project"       => CloseProject(request),
                 var m when HmiWriteMethods.All.Contains(m, StringComparer.Ordinal) => WriteHmi(request),
+                "hmi_diagnose_sivarc_api" => DiagnoseSiVarcApi(request),
                 var m when HmiReadMethods.All.Contains(m, StringComparer.Ordinal) => ReadHmi(request),
                 var m when VciMethods.Read.Contains(m, StringComparer.Ordinal) => ReadVci(request),
                 var m when LibraryReadMethods.All.Contains(m, StringComparer.Ordinal) => ReadLibrary(request),
@@ -334,6 +335,44 @@ internal static partial class Program
 
     private static WorkerResponse WriteHmi(WorkerRequest request)
         => WithEngineeringRoot(request, project => Success(HmiWriteDispatch.Write(project, request.Method, request.HmiWrite ?? new HmiWriteRequestInfo())));
+
+    private static WorkerResponse DiagnoseSiVarcApi(WorkerRequest request)
+    {
+        var query = request.SiVarcDiagnosticQuery ?? new HmiQueryInfo();
+        return WithEngineeringRoot(request, project =>
+        {
+            var software = HmiSoftwareLocator.FindUnique(project, query.HmiName).Software;
+            HmiScreen? selectedScreen = null;
+            if (!string.IsNullOrWhiteSpace(query.ScreenName))
+            {
+                var screenMatches = HmiScreenReader.NamedScreens(software)
+                    .Where(x => string.Equals(x.Name, query.ScreenName, StringComparison.OrdinalIgnoreCase))
+                    .Take(2).ToArray();
+                if (screenMatches.Length == 0)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen '{query.ScreenName}' was not found.");
+                if (screenMatches.Length > 1)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screens are named '{query.ScreenName}'.");
+                selectedScreen = (HmiScreen)screenMatches[0].Item;
+            }
+
+            string? itemType = null;
+            if (!string.IsNullOrWhiteSpace(query.Name))
+            {
+                if (selectedScreen is null)
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "screenName is required when screenItemName is supplied.");
+                var itemMatches = selectedScreen.ScreenItems
+                    .Where(i => string.Equals(i.Name, query.Name, StringComparison.OrdinalIgnoreCase))
+                    .Take(2).ToArray();
+                if (itemMatches.Length == 0)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Screen item '{query.Name}' was not found.");
+                if (itemMatches.Length > 1)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous, $"Several screen items are named '{query.Name}'.");
+                itemType = itemMatches[0].GetType().FullName;
+            }
+
+            return Success(SiVarcApiDiagnostic.Inspect(project, software, query.ScreenName, query.Name, itemType));
+        });
+    }
 
     private static WorkerResponse ReadHmi(WorkerRequest request)
     {
