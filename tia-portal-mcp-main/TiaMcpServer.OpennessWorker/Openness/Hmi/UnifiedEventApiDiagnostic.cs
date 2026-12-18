@@ -42,7 +42,9 @@ internal static class UnifiedEventApiDiagnostic
 
         var loaded = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies()
-                     .Where(a => a.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true))
+                     .Where(a => a.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+                     .Where(a => TargetAssemblyTerms.Any(term =>
+                         a.GetName().Name!.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)))
         {
             try
             {
