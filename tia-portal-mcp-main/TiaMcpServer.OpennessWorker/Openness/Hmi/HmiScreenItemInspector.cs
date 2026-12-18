@@ -2,6 +2,7 @@ using Siemens.Engineering;
 using Siemens.Engineering.HmiUnified;
 using TiaMcpServer.Contracts.Hmi;
 using TiaMcpServer.Contracts.Worker;
+using TiaMcpServer.OpennessWorker.Worker;
 
 namespace TiaMcpServer.OpennessWorker.Openness.Hmi;
 
