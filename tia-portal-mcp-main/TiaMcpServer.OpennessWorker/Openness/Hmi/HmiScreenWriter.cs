@@ -1000,7 +1000,7 @@ public static class HmiScreenWriter
     }
 
     private static string NormalizeScriptLineEndings(string value) =>
-        value.Replace("\\r\\n", "\\n").Replace('\\r', '\\n');
+        value.Replace("\r\n", "\n").Replace('\r', '\n');
 
     private static void BindNativeInvertBitFunction(HmiScreenItemBase item, string tagName, int bitNumber, string requestedEvent)
     {
