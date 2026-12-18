@@ -11,8 +11,8 @@ public sealed class HmiButtonEventInfo
     /// <summary>JavaScript statements executed when the selected Unified HMI event fires.</summary>
     [Description("JavaScript event-handler body only. Do not use Script for native SetTagValue; use Function, TagName, and Value instead.")]
     public string Script { get; set; } = string.Empty;
-    /// <summary>Optional built-in Unified system function. Supports InvertBitInTag and SetTagValue.</summary>
-    [Description("Native WinCC Unified system function name. Use 'SetTagValue' to assign a value through the button event function list, not JavaScript.")]
+    /// <summary>Optional button action. SetTagValue generates a JavaScript Tags(...).Write(...) statement on Press; InvertBitInTag uses the native system function.</summary>
+    [Description("Button action name. Use 'SetTagValue' to generate a JavaScript tag write on the Press event; use 'InvertBitInTag' for the native bit-toggle function.")]
     public string? Function { get; set; }
     /// <summary>HMI tag argument for the selected system function.</summary>
     [Description("Existing HMI tag name. For SetTagValue, this is the Tag parameter.")]
@@ -20,7 +20,7 @@ public sealed class HmiButtonEventInfo
     /// <summary>Zero-based bit index for InvertBitInTag.</summary>
     public int? BitNumber { get; set; }
     /// <summary>Value to assign when Function is SetTagValue. Accepts a JSON string, number, or boolean.</summary>
-    [Description("Value parameter for SetTagValue. Supply a JSON number such as 1, a string, or a boolean.")]
+    [Description("Value written by the SetTagValue JavaScript statement. Supply a JSON number such as 1, a string, or a boolean.")]
     public System.Text.Json.JsonElement? Value { get; set; }
     /// <summary>Explicitly allow replacing a non-empty script already attached to this same event.</summary>
     [Description("Set true only when intentionally replacing an existing JavaScript handler on this event. Defaults to false; other events are preserved.")]
