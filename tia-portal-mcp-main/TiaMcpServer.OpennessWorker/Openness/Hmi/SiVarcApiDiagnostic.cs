@@ -38,11 +38,22 @@ internal static class SiVarcApiDiagnostic
         .ToArray();
         result.SearchDirectories.AddRange(directories);
 
+        var knownSiemensDirectories = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+            .Select(assembly => Path.GetDirectoryName(assembly.Location))
+            .Where(directory => !string.IsNullOrWhiteSpace(directory) && Directory.Exists(directory))
+            .Cast<string>();
+        var assemblyDirectories = directories.Concat(knownSiemensDirectories)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        result.SearchDirectories.Clear();
+        result.SearchDirectories.AddRange(assemblyDirectories);
+
         Assembly? sivarc = AppDomain.CurrentDomain.GetAssemblies()
             .FirstOrDefault(a => string.Equals(a.GetName().Name, "Siemens.Engineering.Sivarc", StringComparison.OrdinalIgnoreCase));
         if (sivarc is null)
         {
-            foreach (var directory in directories)
+            foreach (var directory in assemblyDirectories)
             {
                 var candidate = Path.Combine(directory, AssemblyFileName);
                 if (!File.Exists(candidate)) continue;
