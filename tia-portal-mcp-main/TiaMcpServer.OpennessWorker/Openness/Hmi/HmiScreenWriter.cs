@@ -804,7 +804,7 @@ public static class HmiScreenWriter
             // In the V21 Openness event enum, Down is the physical button-press edge
             // shown as "Press" in the Unified editor. Tapped is the completed
             // left-mouse click and must never be used as a fallback for Press.
-            if (functionValue is null && string.Equals(eventLookup, "Press", StringComparison.OrdinalIgnoreCase))
+            if ((functionValue is null || functionValue == "SetTagValue") && string.Equals(eventLookup, "Press", StringComparison.OrdinalIgnoreCase))
             {
                 eventLookup = available.FirstOrDefault(name => string.Equals(name, "Down", StringComparison.OrdinalIgnoreCase))
                     ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -845,17 +845,16 @@ public static class HmiScreenWriter
                             "'SetTagValue' requires a non-null JSON value.");
                     var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
                     var expression = NativeFunctionValueExpression(jsonValue);
-                    BindNativeButtonSystemFunction(item, "SetTagValue", eventNameValue,
-                        new Dictionary<string, string>
-                        {
-                            ["Tag"] = QuoteFunctionString(tag.Name),
-                            ["Value"] = expression
-                        });
-                    continue;
+                    // SetTagValue is deliberately emitted as Unified JavaScript on the
+                    // button's Press/Down event, not as a native function-list entry.
+                    scriptBody = $"let tag = Tags({QuoteFunctionString(tag.Name)});\\n tag.Write({expression});";
                 }
-
-                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    $"'buttonEvents.function' does not support '{functionValue}'. Supported functions: InvertBitInTag, SetTagValue.");
+                else
+                {
+                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                        $"'buttonEvents.function' does not support '{functionValue}'. Supported functions: InvertBitInTag, SetTagValue.");
+                }
+            }
             }
             if (scriptBody is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
