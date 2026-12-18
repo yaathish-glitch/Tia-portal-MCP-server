@@ -22,6 +22,9 @@ public sealed class HmiButtonEventInfo
     /// <summary>Value to assign when Function is SetTagValue. Accepts a JSON string, number, or boolean.</summary>
     [Description("Value parameter for SetTagValue. Supply a JSON number such as 1, a string, or a boolean.")]
     public System.Text.Json.JsonElement? Value { get; set; }
+    /// <summary>Explicitly allow replacing a non-empty script already attached to this same event.</summary>
+    [Description("Set true only when intentionally replacing an existing JavaScript handler on this event. Defaults to false; other events are preserved.")]
+    public bool OverwriteExistingScript { get; set; } = false;
 }
 
 public sealed class HmiButtonBackgroundDynamizationInfo
