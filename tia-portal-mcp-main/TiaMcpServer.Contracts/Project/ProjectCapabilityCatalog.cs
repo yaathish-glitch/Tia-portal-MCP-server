@@ -35,7 +35,7 @@ public static class ProjectCapabilityCatalog
     /// <summary>Reads that run against the common <c>ProjectBase</c> root of any open container.</summary>
     private static readonly string[] ProjectContentReadOperations =
     {
-        "browse_project_tree", "plc_read", "network_read", "read_cross_references", "hmi_read",
+        "browse_project_tree", "plc_read", "network_read", "read_cross_references", "hmi_read", "hmi_diagnose_sivarc_api",
         "get_block_content", "get_type_content", "list_tag_tables",
         "read_hardware_config", "list_network_objects", "inspect_network_object",
         "library_read"
