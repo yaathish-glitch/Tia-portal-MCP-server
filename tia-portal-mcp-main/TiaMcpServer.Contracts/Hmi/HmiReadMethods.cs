@@ -9,6 +9,6 @@ public static class HmiReadMethods
         "hmi_list_alarm_classes", "hmi_list_logs", "hmi_list_logging_tags", "hmi_list_screens",
         "hmi_list_screen_items", "hmi_list_faceplate_instances", "hmi_get_screen_navigation",
         "hmi_get_runtime_settings", "hmi_list_script_modules", "hmi_list_text_and_graphic_lists",
-        "hmi_list_project_languages", "hmi_validate", "hmi_inspect_screen_item",
+        "hmi_list_project_languages", "hmi_validate", "hmi_inspect_screen_item", "hmi_inspect_unified_event_api",
     });
 }
