@@ -9,5 +9,7 @@ public sealed class UnifiedEventApiDiagnosticInfo
     public List<string> AssemblyLoadErrors { get; set; } = new();
     public List<SiVarcTypeInfo> RelevantTypes { get; set; } = new();
     public List<string> Diagnostics { get; set; } = new();
+    public int RelevantTypeCount { get; set; }
+    public string? DiagnosticFilePath { get; set; }
     public bool ProjectWasModified { get; set; }
 }
