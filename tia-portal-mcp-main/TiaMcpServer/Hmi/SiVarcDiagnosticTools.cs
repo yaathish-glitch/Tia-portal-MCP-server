@@ -3,6 +3,7 @@ using System.Text.Json;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using TiaMcpServer.Worker;
+using TiaMcpServer.Contracts.Hmi;
 
 namespace TiaMcpServer.Hmi;
 
@@ -23,6 +24,53 @@ public sealed class SiVarcDiagnosticTools
         if (!result.Success)
         {
             var failure = new { tool = "hmi_diagnose_sivarc_api", success = false, category = result.FailureCategory, error = result.Error };
+            return new CallToolResult
+            {
+                IsError = true,
+                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
+                StructuredContent = JsonSerializer.SerializeToElement(failure)
+            };
+        }
+
+        var payload = JsonSerializer.Deserialize<JsonElement>(result.Payload ?? "{}");
+        return new CallToolResult
+        {
+            IsError = false,
+            Content = [new TextContentBlock { Text = payload.GetRawText() }],
+            StructuredContent = payload
+        };
+    }
+
+    [McpServerTool(Name = "hmi_inspect_screen_item", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Inspect one existing WinCC Unified screen item by exact screen and item name. Returns geometry, visibility and enabled state. Text, appearance, and native event details are explicitly marked unsupported when the installed TIA Portal API does not expose them. This operation is read-only and never saves or modifies the project.")]
+    public static async Task<CallToolResult> InspectScreenItem(
+        OpennessWorkerClient workerClient,
+        [Description("Optional Unified HMI software or device name.")] string? hmiName,
+        [Description("Existing screen name.")] string screenName,
+        [Description("Existing screen item name.")] string itemName,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(screenName) || string.IsNullOrWhiteSpace(itemName))
+            return Error("screenName and itemName are required and must not be blank.");
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await workerClient.ReadHmiAsync("hmi_inspect_screen_item", new HmiQueryInfo
+        {
+            HmiName = hmiName,
+            ScreenName = screenName,
+            ItemName = itemName
+        }).ConfigureAwait(false);
+
+        if (!result.Success)
+        {
+            var failure = new
+            {
+                tool = "hmi_inspect_screen_item",
+                success = false,
+                category = result.FailureCategory,
+                error = result.Error,
+                projectWasModified = false
+            };
             return new CallToolResult
             {
                 IsError = true,
