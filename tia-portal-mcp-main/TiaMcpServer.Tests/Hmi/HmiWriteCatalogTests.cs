@@ -286,6 +286,7 @@ public class HmiWriteCatalogTests
         {
             new HmiButtonEventInfo { Event = "Press", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 0 },
             new HmiButtonEventInfo { Event = "Release", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 3 },
+            new HmiButtonEventInfo { Event = "Tapped", Script = "return true;", OverwriteExistingScript = true },
         };
         var create = new HmiWriteOperationRequest
         {
@@ -307,6 +308,7 @@ public class HmiWriteCatalogTests
         Assert.Equal(0, workerEvents[0].BitNumber);
         Assert.Equal("Release", workerEvents[1].Event);
         Assert.Equal(3, workerEvents[1].BitNumber);
+        Assert.True(workerEvents[2].OverwriteExistingScript);
         var emptyUpdate = new HmiWriteOperationRequest
         {
             OperationId = "empty", Operation = "update_screen_item", ScreenName = "Main", ItemName = "Start",
