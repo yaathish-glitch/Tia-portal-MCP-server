@@ -801,12 +801,15 @@ public static class HmiScreenWriter
 
             string? scriptBody = scriptValue;
             string eventLookup = eventNameValue;
-            // The V21 Unified Openness enum exposes Down for the physical press edge,
-            // while callers use the clearer cross-version name Press. Map only custom
-            // JavaScript Press handlers to Down; keep native SiVArc functions on their
-            // requested Press event and never substitute Tapped (click/release).
+            // In the V21 Openness event enum, Down is the physical button-press edge
+            // shown as "Press" in the Unified editor. Tapped is the completed
+            // left-mouse click and must never be used as a fallback for Press.
             if (functionValue is null && string.Equals(eventLookup, "Press", StringComparison.OrdinalIgnoreCase))
-                eventLookup = available.FirstOrDefault(name => string.Equals(name, "Down", StringComparison.OrdinalIgnoreCase)) ?? eventLookup;
+            {
+                eventLookup = available.FirstOrDefault(name => string.Equals(name, "Down", StringComparison.OrdinalIgnoreCase))
+                    ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"The requested Press event cannot be mapped safely. Available event types: {string.Join(", ", available)}. No event was created.");
+            }
             if (functionValue is not null)
             {
                 if (functionValue == "SetTagValue" && eventNameValue != "Press")
@@ -857,6 +860,7 @@ public static class HmiScreenWriter
             if (scriptBody is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "Each button event entry requires a script or a supported function.");
+            scriptBody = ExtractButtonEventBody(scriptBody);
             var eventName = available.FirstOrDefault(name => string.Equals(name, eventLookup, StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     $"Unknown button event '{eventNameValue}'. Available events: {string.Join(", ", available)}.");
@@ -867,6 +871,16 @@ public static class HmiScreenWriter
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
             SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{scriptBody}\n}}", overwriteExistingScript);
         }
+    }
+
+    // Callers may provide either a JavaScript body or a complete Unified
+    // "export function ..." handler. The MCP server owns the event wrapper, so
+    // remove a supplied outer wrapper before generating the single canonical one.
+    private static string ExtractButtonEventBody(string script)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(script,
+            @"^\\s*export\\s+function\\s+[A-Za-z_$][A-Za-z0-9_$]*\\s*\\([^)]*\\)\\s*\\{(?<body>[\\s\\S]*)\\}\\s*$");
+        return match.Success ? match.Groups["body"].Value.Trim() : script.Trim();
     }
 
     private static string JavaScriptIdentifier(string value)
