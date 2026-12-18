@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Siemens.Engineering;
 using TiaMcpServer.Contracts.Hmi;
 
@@ -11,9 +12,14 @@ namespace TiaMcpServer.OpennessWorker.Openness.Hmi;
 /// </summary>
 internal static class UnifiedEventApiDiagnostic
 {
+    private static readonly string[] TargetAssemblyTerms =
+    {
+        "WinCCUnified", "WinCC.Extension", "WinCC", "Sivarc"
+    };
+
     private static readonly string[] NameTerms =
     {
-        "event", "handler", "function", "composition", "systemfunction", "unified"
+        "event", "handler", "function", "composition", "systemfunction", "tagvalue", "press"
     };
 
     public static UnifiedEventApiDiagnosticInfo Inspect(ProjectBase project)
@@ -27,7 +33,10 @@ internal static class UnifiedEventApiDiagnostic
             ProjectWasModified = false
         };
 
+        // Scan the four relevant assemblies in one invocation.
         var files = Directory.EnumerateFiles(publicApiDirectory, "Siemens.Engineering*.dll", SearchOption.TopDirectoryOnly)
+            .Where(file => TargetAssemblyTerms.Any(term =>
+                Path.GetFileNameWithoutExtension(file).IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0))
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -83,17 +92,47 @@ internal static class UnifiedEventApiDiagnostic
         }
 
         result.RelevantTypes = result.RelevantTypes
-            .OrderBy(type => type.AssemblyName, StringComparer.Ordinal)
+            .OrderBy(type => RelevanceScore(type))
+            .ThenBy(type => type.AssemblyName, StringComparer.Ordinal)
             .ThenBy(type => type.TypeName, StringComparer.Ordinal)
-            .Take(300)
             .ToList();
 
-        result.Diagnostics.Add("Inspected public Siemens.Engineering*.dll assemblies in the active TIA Portal PublicAPI directory and already-loaded Siemens.Engineering assemblies.");
+        result.Diagnostics.Add("Focused inspection of WinCCUnified, WinCC, WinCC.Extension and Sivarc assemblies. All four are scanned in this single invocation.");
         result.Diagnostics.Add("Only public type metadata was reflected: constructors, interfaces, methods, properties and enum values. No method was invoked.");
-        result.Diagnostics.Add("ProjectWasModified is false; no project object was written and Project.Save() was not called.");
+        result.Diagnostics.Add("The complete diagnostic is saved outside the TIA project. ProjectWasModified is false; no project object was written and Project.Save() was not called.");
         if (result.RelevantTypes.Count == 0)
-            result.Diagnostics.Add("No public types matching event, handler, function, composition, or relevant enum-value patterns were found. This is an inventory result, not proof that no private or undocumented API exists.");
+            result.Diagnostics.Add("No matching public API types were found. This does not rule out private or undocumented APIs.");
+
+        var completePath = Path.Combine(Path.GetTempPath(), "TiaPortalMcpDiagnostics",
+            "unified-event-api-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(completePath)!);
+            File.WriteAllText(completePath, JsonSerializer.Serialize(result, new JsonSerializerOptions { WriteIndented = true }));
+            result.DiagnosticFilePath = completePath;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            result.Diagnostics.Add("Could not save full diagnostic file: " + ex.GetType().Name + ": " + ex.Message);
+        }
+
+        result.RelevantTypeCount = result.RelevantTypes.Count;
+        result.RelevantTypes = result.RelevantTypes.Take(35).ToList();
+        result.Diagnostics.Add("MCP response includes the 35 highest-relevance types; DiagnosticFilePath points to the complete inventory.");
         return result;
+    }
+
+    private static int RelevanceScore(SiVarcTypeInfo info)
+    {
+        var text = info.TypeName + " " + string.Join(" ", info.Methods) + " " +
+                   string.Join(" ", info.Properties) + " " + string.Join(" ", info.EnumValues);
+        var score = 0;
+        if (text.IndexOf("SetTagValue", StringComparison.OrdinalIgnoreCase) >= 0) score -= 100;
+        if (text.IndexOf("Press", StringComparison.OrdinalIgnoreCase) >= 0) score -= 80;
+        if (text.IndexOf("EventHandler", StringComparison.OrdinalIgnoreCase) >= 0) score -= 50;
+        if (text.IndexOf("FunctionComposition", StringComparison.OrdinalIgnoreCase) >= 0) score -= 40;
+        if (text.IndexOf("Tag", StringComparison.OrdinalIgnoreCase) >= 0) score -= 10;
+        return score;
     }
 
     private static IEnumerable<Type> GetLoadableTypes(Assembly assembly, UnifiedEventApiDiagnosticInfo result)
