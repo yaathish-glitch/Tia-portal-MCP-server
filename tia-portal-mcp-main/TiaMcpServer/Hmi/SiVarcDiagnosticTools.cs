@@ -42,7 +42,7 @@ public sealed class SiVarcDiagnosticTools
     }
 
     [McpServerTool(Name = "hmi_inspect_unified_event_api", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Read-only reflection inventory of public Siemens TIA Portal V21 Unified HMI event-handler and system-function API types across Siemens.Engineering assemblies in the active PublicAPI directory. Reports public constructors, methods, properties, interfaces and enum values. Does not modify or save the project.")]
+    [Description("One-call, read-only inspection focused on WinCCUnified, WinCC, WinCC.Extension and Sivarc APIs. Scans all four automatically, saves the complete report to a local JSON file, and returns only the 35 highest-relevance types to conserve context tokens. Does not modify or save the project.")]
     public static async Task<CallToolResult> InspectUnifiedEventApi(
         OpennessWorkerClient workerClient,
         CancellationToken cancellationToken = default)
