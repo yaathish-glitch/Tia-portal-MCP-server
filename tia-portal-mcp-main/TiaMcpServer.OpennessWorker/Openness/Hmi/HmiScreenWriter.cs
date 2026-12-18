@@ -794,6 +794,7 @@ public static class HmiScreenWriter
             var functionValue = entryType.GetProperty("Function", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
             var tagNameValue = entryType.GetProperty("TagName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry)?.ToString();
             var bitNumberValue = entryType.GetProperty("BitNumber", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+            var overwriteExistingScript = entryType.GetProperty("OverwriteExistingScript", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry) is true;
             if (string.IsNullOrWhiteSpace(eventNameValue))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "Each button event entry must expose a nonblank Event value.");
@@ -858,7 +859,7 @@ public static class HmiScreenWriter
                     eventName, StringComparison.OrdinalIgnoreCase));
             var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
             var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{scriptBody}\n}}");
+            SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{scriptBody}\n}}", overwriteExistingScript);
         }
     }
 
@@ -908,15 +909,20 @@ public static class HmiScreenWriter
 
     // In Unified Openness, EventHandler.Script is an IHmiScript object, not a string.
     // The event source is written through IHmiScript.ScriptCode.
-    private static void SetButtonEventScript(object handler, string scriptCode)
+    private static void SetButtonEventScript(object handler, string scriptCode, bool overwriteExistingScript = true)
     {
         var scriptContainer = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The button event handler does not expose its IHmiScript Script object.");
         var scriptCodeProperty = scriptContainer.GetType().GetProperty("ScriptCode", BindingFlags.Instance | BindingFlags.Public);
-        if (scriptCodeProperty?.CanWrite != true || scriptCodeProperty.PropertyType != typeof(string))
+        if (scriptCodeProperty?.CanRead != true || scriptCodeProperty.CanWrite != true || scriptCodeProperty.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"The button event IHmiScript object '{scriptContainer.GetType().FullName}' does not expose writable string ScriptCode.");
+                $"The button event IHmiScript object '{scriptContainer.GetType().FullName}' does not expose readable/writable string ScriptCode.");
+        var currentScript = scriptCodeProperty.GetValue(scriptContainer) as string;
+        if (!string.IsNullOrWhiteSpace(currentScript) && !string.Equals(currentScript, scriptCode, StringComparison.Ordinal) && !overwriteExistingScript)
+            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                "This button event already contains a JavaScript handler. Set overwriteExistingScript=true only if you intend to replace it.");
+        if (string.Equals(currentScript, scriptCode, StringComparison.Ordinal)) return;
         scriptCodeProperty.SetValue(scriptContainer, scriptCode);
         var actual = scriptCodeProperty.GetValue(scriptContainer) as string;
         if (!string.Equals(actual, scriptCode, StringComparison.Ordinal))
