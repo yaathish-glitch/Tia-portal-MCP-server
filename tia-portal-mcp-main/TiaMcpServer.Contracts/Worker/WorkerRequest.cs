@@ -25,6 +25,9 @@ public class WorkerRequest
 {
     public HmiWriteRequestInfo? HmiWrite { get; set; }
 
+    /// <summary>Optional HMI selector for the read-only SiVArc API diagnostic.</summary>
+    public HmiQueryInfo? SiVarcDiagnosticQuery { get; set; }
+
     public LibraryWriteRequestInfo? LibraryWrite { get; set; }
 
     #region Common — dispatch and project identity
