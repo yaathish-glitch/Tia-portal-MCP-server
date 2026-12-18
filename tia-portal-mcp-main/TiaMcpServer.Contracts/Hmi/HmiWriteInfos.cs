@@ -6,7 +6,7 @@ namespace TiaMcpServer.Contracts.Hmi;
 
 public sealed class HmiButtonEventInfo
 {
-    [Description("Exact WinCC Unified event name. For Function=SetTagValue, use exactly 'Press'. Do not substitute Click left mouse button, Tapped, Down, Press key, or any other event.")]
+    [Description("WinCC Unified button event. For JavaScript handlers, use 'Press' for the physical press edge (mapped to the V21 Openness Down event when available); use Tapped for a completed click. For native Function=SetTagValue, use exactly 'Press'.")]
     public string Event { get; set; } = string.Empty;
     /// <summary>JavaScript statements executed when the selected Unified HMI event fires.</summary>
     [Description("JavaScript event-handler body only. Do not use Script for native SetTagValue; use Function, TagName, and Value instead.")]
