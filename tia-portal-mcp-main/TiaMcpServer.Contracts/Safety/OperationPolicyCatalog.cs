@@ -110,6 +110,7 @@ public static class OperationPolicyCatalog
             ["read_hardware_page_candidates"] = OperationCapability.Observe,
             ["search_equipment_catalog"] = OperationCapability.Observe,
             ["read_cross_references"] = OperationCapability.Observe,
+            ["hmi_diagnose_sivarc_api"] = OperationCapability.Observe,
             ["list_tag_tables"] = OperationCapability.Observe,
             ["list_network_objects"] = OperationCapability.Observe,
             ["inspect_network_object"] = OperationCapability.Observe,
