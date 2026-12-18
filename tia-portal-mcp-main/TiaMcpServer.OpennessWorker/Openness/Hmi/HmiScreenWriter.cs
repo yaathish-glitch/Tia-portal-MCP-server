@@ -878,9 +878,20 @@ public static class HmiScreenWriter
     // remove a supplied outer wrapper before generating the single canonical one.
     private static string ExtractButtonEventBody(string script)
     {
-        var match = System.Text.RegularExpressions.Regex.Match(script,
-            @"^\s*export\s+function\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\([^)]*\)\s*\{(?<body>[\s\S]*)\}\s*$");
-        return match.Success ? match.Groups["body"].Value.Trim() : script.Trim();
+        const string wrapperPattern =
+            @"^\s*export\s+function\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\([^)]*\)\s*\{(?<body>[\s\S]*)\}\s*$";
+
+        var body = script.Trim();
+        // Some callers pass a handler that has already been wrapped more than once.
+        // Unwrap repeatedly so the MCP server writes exactly one canonical export function.
+        while (true)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(body, wrapperPattern);
+            if (!match.Success) return body;
+            var inner = match.Groups["body"].Value.Trim();
+            if (string.Equals(inner, body, StringComparison.Ordinal)) return body;
+            body = inner;
+        }
     }
 
     private static string JavaScriptIdentifier(string value)
