@@ -879,7 +879,7 @@ public static class HmiScreenWriter
     private static string ExtractButtonEventBody(string script)
     {
         var match = System.Text.RegularExpressions.Regex.Match(script,
-            @"^\\s*export\\s+function\\s+[A-Za-z_$][A-Za-z0-9_$]*\\s*\\([^)]*\\)\\s*\\{(?<body>[\\s\\S]*)\\}\\s*$");
+            @"^\s*export\s+function\s+[A-Za-z_$][A-Za-z0-9_$]*\s*\([^)]*\)\s*\{(?<body>[\s\S]*)\}\s*$");
         return match.Success ? match.Groups["body"].Value.Trim() : script.Trim();
     }
 
