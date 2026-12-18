@@ -817,7 +817,7 @@ public static class HmiScreenWriter
                         "'SetTagValue' requires the exact 'Press' event. Click, Tapped, Down, Release, and other events are not substitutes.");
                 if (eventNameValue is not ("Press" or "Down"))
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        $"'{functionValue}' is configured as a native function only for the button Press/Down event.");
+                        $"'{functionValue}' is supported only for the button Press/Down event.");
 
                 if (functionValue == "InvertBitInTag")
                 {
@@ -847,14 +847,13 @@ public static class HmiScreenWriter
                     var expression = NativeFunctionValueExpression(jsonValue);
                     // SetTagValue is deliberately emitted as Unified JavaScript on the
                     // button's Press/Down event, not as a native function-list entry.
-                    scriptBody = $"let tag = Tags({QuoteFunctionString(tag.Name)});\\n tag.Write({expression});";
+                    scriptBody = $"let tag = Tags({QuoteFunctionString(tag.Name)});\n tag.Write({expression});";
                 }
                 else
                 {
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         $"'buttonEvents.function' does not support '{functionValue}'. Supported functions: InvertBitInTag, SetTagValue.");
                 }
-            }
             }
             if (scriptBody is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
