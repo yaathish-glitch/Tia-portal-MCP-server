@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Siemens.Engineering;
+using Siemens.Engineering.HmiUnified.UI.Screens;
 using TiaMcpServer.Contracts.Block;
 using TiaMcpServer.Contracts.CrossReferences;
 using TiaMcpServer.Contracts.Diagnostics;
