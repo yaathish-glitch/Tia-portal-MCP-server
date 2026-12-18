@@ -65,6 +65,15 @@ public partial class OpennessWorkerClient
     public Task<WorkerCallResult> WriteLibraryAsync(string method, TiaMcpServer.Contracts.Library.LibraryWriteRequestInfo write)
         => SendBoundProjectRequestAsync(method, null, request => request.LibraryWrite = write, "{}");
 
+    /// <summary>Runs the observational SiVArc API diagnostic through the verified project binding.</summary>
+    public Task<WorkerCallResult> DiagnoseSiVarcApiAsync(string? hmiName, string? screenName, string? screenItemName)
+        => SendBoundProjectRequestAsync("hmi_diagnose_sivarc_api", null, request => request.SiVarcDiagnosticQuery = new HmiQueryInfo
+        {
+            HmiName = hmiName,
+            ScreenName = screenName,
+            Name = screenItemName
+        }, "{}");
+
     /// <summary>Runs one hmi_read operation; <paramref name="method"/> is the hmi_-prefixed worker method.</summary>
     public Task<WorkerCallResult> ReadHmiAsync(string method, HmiQueryInfo query)
     {
