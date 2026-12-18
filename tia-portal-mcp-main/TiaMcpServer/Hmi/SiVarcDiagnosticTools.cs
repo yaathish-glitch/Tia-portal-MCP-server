@@ -41,6 +41,43 @@ public sealed class SiVarcDiagnosticTools
         };
     }
 
+    [McpServerTool(Name = "hmi_inspect_unified_event_api", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
+    [Description("Read-only reflection inventory of public Siemens TIA Portal V21 Unified HMI event-handler and system-function API types across Siemens.Engineering assemblies in the active PublicAPI directory. Reports public constructors, methods, properties, interfaces and enum values. Does not modify or save the project.")]
+    public static async Task<CallToolResult> InspectUnifiedEventApi(
+        OpennessWorkerClient workerClient,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await workerClient.ReadHmiAsync("hmi_inspect_unified_event_api", new HmiQueryInfo())
+            .ConfigureAwait(false);
+
+        if (!result.Success)
+        {
+            var failure = new
+            {
+                tool = "hmi_inspect_unified_event_api",
+                success = false,
+                category = result.FailureCategory,
+                error = result.Error,
+                projectWasModified = false
+            };
+            return new CallToolResult
+            {
+                IsError = true,
+                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
+                StructuredContent = JsonSerializer.SerializeToElement(failure)
+            };
+        }
+
+        var payload = JsonSerializer.Deserialize<JsonElement>(result.Payload ?? "{}");
+        return new CallToolResult
+        {
+            IsError = false,
+            Content = [new TextContentBlock { Text = payload.GetRawText() }],
+            StructuredContent = payload
+        };
+    }
+
     [McpServerTool(Name = "hmi_inspect_screen_item", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
     [Description("Inspect one existing WinCC Unified screen item by exact screen and item name. Returns geometry, visibility and enabled state. Text, appearance, and native event details are explicitly marked unsupported when the installed TIA Portal API does not expose them. This operation is read-only and never saves or modifies the project.")]
     public static async Task<CallToolResult> InspectScreenItem(
