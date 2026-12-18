@@ -801,6 +801,12 @@ public static class HmiScreenWriter
 
             string? scriptBody = scriptValue;
             string eventLookup = eventNameValue;
+            // The V21 Unified Openness enum exposes Down for the physical press edge,
+            // while callers use the clearer cross-version name Press. Map only custom
+            // JavaScript Press handlers to Down; keep native SiVArc functions on their
+            // requested Press event and never substitute Tapped (click/release).
+            if (functionValue is null && string.Equals(eventLookup, "Press", StringComparison.OrdinalIgnoreCase))
+                eventLookup = available.FirstOrDefault(name => string.Equals(name, "Down", StringComparison.OrdinalIgnoreCase)) ?? eventLookup;
             if (functionValue is not null)
             {
                 if (functionValue == "SetTagValue" && eventNameValue != "Press")
