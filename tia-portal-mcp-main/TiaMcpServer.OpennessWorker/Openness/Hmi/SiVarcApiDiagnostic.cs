@@ -29,6 +29,7 @@ internal static class SiVarcApiDiagnostic
             Path.GetDirectoryName(typeof(TiaPortal).Assembly.Location),
             Path.GetDirectoryName(typeof(HmiSoftware).Assembly.Location),
             Environment.GetEnvironmentVariable("TIA_PORTAL_PUBLICAPI_DIR"),
+            Environment.GetEnvironmentVariable("TIA_PORTAL_PUBLICAPI_DIR"),
             AppDomain.CurrentDomain.BaseDirectory
         }
         .Where(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path))
