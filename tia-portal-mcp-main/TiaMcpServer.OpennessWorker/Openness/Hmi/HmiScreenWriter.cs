@@ -866,8 +866,10 @@ public static class HmiScreenWriter
                 string.Equals(handler.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)?.ToString(),
                     eventName, StringComparison.OrdinalIgnoreCase));
             var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
-            var functionName = $"{JavaScriptIdentifier(item.Name)}_On{JavaScriptIdentifier(eventName)}";
-            SetButtonEventScript(handler, $"export function {functionName}(item, x, y, modifiers, trigger) {{\n{scriptBody}\n}}", overwriteExistingScript);
+            // TIA Portal creates and owns the export-function wrapper when the event
+            // handler is created. ScriptCode must contain only the handler body;
+            // writing another export function here nests a duplicate wrapper.
+            SetButtonEventScript(handler, scriptBody, overwriteExistingScript);
         }
     }
 
