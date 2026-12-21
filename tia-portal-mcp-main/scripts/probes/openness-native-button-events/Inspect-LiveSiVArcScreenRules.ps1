@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath $PublicApiDirectory -PathType Container)) {
 # - Never calls Sivarc.Generate() or any engineering-object setter.
 
 $assemblyNames = @(
-    "Siemens.Engineering",
+    "Siemens.Engineering.Base",
     "Siemens.Engineering.Sivarc"
 )
 
@@ -131,7 +131,7 @@ function Get-ObjectSummary {
 }
 
 $portalType = [type]::GetType(
-    "Siemens.Engineering.TiaPortal, Siemens.Engineering",
+    "Siemens.Engineering.TiaPortal, Siemens.Engineering.Base",
     $true
 )
 $getProcesses = $portalType.GetMethod(
