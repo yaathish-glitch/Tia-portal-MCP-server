@@ -959,11 +959,11 @@ public static class HmiScreenWriter
         var closingBrace = normalizedCurrent.LastIndexOf('}');
 
         if (openingBrace < 0 || closingBrace <= openingBrace ||
-            !normalizedCurrent[..openingBrace].TrimStart().StartsWith("export function ", StringComparison.Ordinal))
+            !normalizedCurrent.Substring(0, openingBrace).TrimStart().StartsWith("export function ", StringComparison.Ordinal))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 "TIA Portal did not provide the default JavaScript export-function wrapper for this event. The script body was not written.");
 
-        var existingBody = normalizedCurrent[(openingBrace + 1)..closingBrace].Trim();
+        var existingBody = normalizedCurrent.Substring(openingBrace + 1, closingBrace - openingBrace - 1).Trim();
         if (!string.IsNullOrWhiteSpace(existingBody) &&
             !string.Equals(existingBody, normalizedBody, StringComparison.Ordinal) &&
             !overwriteExistingScript)
@@ -975,8 +975,8 @@ public static class HmiScreenWriter
 
         // Preserve TIA Portal's exact generated function declaration and closing
         // brace. Only replace the content inside the function body.
-        var prefix = normalizedCurrent[..(openingBrace + 1)];
-        var suffix = normalizedCurrent[closingBrace..];
+        var prefix = normalizedCurrent.Substring(0, openingBrace + 1);
+        var suffix = normalizedCurrent.Substring(closingBrace);
         var updatedScript = string.IsNullOrWhiteSpace(normalizedBody)
             ? $"{prefix}{suffix}"
             : $"{prefix}\\n{normalizedBody}\\n{suffix}";
@@ -990,11 +990,11 @@ public static class HmiScreenWriter
         var actualOpen = normalizedActual.IndexOf('{');
         var actualClose = normalizedActual.LastIndexOf('}');
         var actualBody = actualOpen >= 0 && actualClose > actualOpen
-            ? normalizedActual[(actualOpen + 1)..actualClose].Trim()
+            ? normalizedActual.Substring(actualOpen + 1, actualClose - actualOpen - 1).Trim()
             : string.Empty;
 
         if (actualOpen < 0 || actualClose <= actualOpen ||
-            !normalizedActual[..actualOpen].TrimStart().StartsWith("export function ", StringComparison.Ordinal) ||
+            !normalizedActual.Substring(0, actualOpen).TrimStart().StartsWith("export function ", StringComparison.Ordinal) ||
             !string.Equals(actualBody, normalizedBody, StringComparison.Ordinal))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain the requested JavaScript event body (requested {normalizedBody.Length} characters; read back {actualBody.Length}).");
