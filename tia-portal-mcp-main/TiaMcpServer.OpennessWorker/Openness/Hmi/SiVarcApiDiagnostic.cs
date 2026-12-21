@@ -89,7 +89,18 @@ internal static class SiVarcApiDiagnostic
                 || type.Name.Contains("SystemFunctionName", StringComparison.OrdinalIgnoreCase)
                 || type.Name.Contains("FunctionParameter", StringComparison.OrdinalIgnoreCase)
                 || type.Name.Contains("HmiScreenEventType", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("SivarFunction", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("Sivarc", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("ScreenRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("TagRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("AdvancedTagRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("AlarmRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("TextlistRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("CopyRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("ScreenRuleFolder", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("ScreenRuleTable", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("TagRuleFolder", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("TagRuleTable", StringComparison.OrdinalIgnoreCase))
+                || type.Name.Contains("SivarFunction", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("Sivarc", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("ScreenRules", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("TagRules", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("AdvancedTagRules", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("AlarmRules", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("TextlistRules", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Equals("CopyRules", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Contains("ScreenRuleFolder", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Contains("ScreenRuleTable", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Contains("TagRuleFolder", StringComparison.OrdinalIgnoreCase)
+                || type.Name.Contains("TagRuleTable", StringComparison.OrdinalIgnoreCase))
             .OrderBy(type => type.FullName, StringComparer.Ordinal);
 
         foreach (var type in relevantTypes)
@@ -153,16 +164,20 @@ internal static class SiVarcApiDiagnostic
         }
     }
 
-    private static object? TryGetService(ProjectBase project, Type serviceType)
+    private static object? TryGetService(ProjectBase project, Type serviceType, List<string> diagnostics)
     {
         const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
         var instanceMethod = project.GetType().GetMethods(flags)
             .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
                 && method.GetGenericArguments().Length == 1 && method.GetParameters().Length == 0);
         if (instanceMethod is not null)
-            return instanceMethod.MakeGenericMethod(serviceType).Invoke(project, null);
+        {
+            diagnostics.Add("Found instance method: " + instanceMethod);
+            try { return instanceMethod.MakeGenericMethod(serviceType).Invoke(project, null); }
+            catch (Exception exception) { diagnostics.Add("Instance GetService invocation failed: " + exception.GetType().Name + ": " + exception.Message); }
+        }
+        else diagnostics.Add("No public instance GetService<T>() method was found on " + project.GetType().FullName + ".");
 
-        // Some Openness versions expose GetService as an extension method.
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
             Type[] types;
@@ -177,10 +192,12 @@ internal static class SiVarcApiDiagnostic
                     || method.GetGenericArguments().Length != 1) continue;
                 var parameters = method.GetParameters();
                 if (parameters.Length != 1 || !parameters[0].ParameterType.IsAssignableFrom(project.GetType())) continue;
+                diagnostics.Add("Found extension candidate: " + method);
                 try { return method.MakeGenericMethod(serviceType).Invoke(null, new object[] { project }); }
-                catch { /* Try another public extension overload. */ }
+                catch (Exception exception) { diagnostics.Add("Extension GetService invocation failed: " + exception.GetType().Name + ": " + exception.Message); }
             }
         }
+        if (diagnostics.Count == 0) diagnostics.Add("No public generic GetService<T>(project) extension candidate was found in loaded assemblies.");
         return null;
     }
 
