@@ -89,7 +89,7 @@ internal static class SiVarcApiDiagnostic
                 || type.Name.Contains("SystemFunctionName", StringComparison.OrdinalIgnoreCase)
                 || type.Name.Contains("FunctionParameter", StringComparison.OrdinalIgnoreCase)
                 || type.Name.Contains("HmiScreenEventType", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("SivarFunction", StringComparison.OrdinalIgnoreCase))
+                || type.Name.Contains("SivarFunction", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("Sivarc", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("ScreenRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("TagRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("AdvancedTagRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("AlarmRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("TextlistRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Equals("CopyRules", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("ScreenRuleFolder", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("ScreenRuleTable", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("TagRuleFolder", StringComparison.OrdinalIgnoreCase)\n                || type.Name.Contains("TagRuleTable", StringComparison.OrdinalIgnoreCase))
             .OrderBy(type => type.FullName, StringComparer.Ordinal);
 
         foreach (var type in relevantTypes)
@@ -136,10 +136,10 @@ internal static class SiVarcApiDiagnostic
                 return;
             }
 
-            var service = TryGetService(project, serviceType);
+            var service = TryGetService(project, serviceType, result.ServiceLookupDiagnostics);
             if (service is null)
             {
-                result.Diagnostics.Add("SiVArc assembly is loaded, but the live project service could not be resolved through the public GetService API.");
+                result.Diagnostics.Add("SiVArc assembly is loaded, but the live project service could not be resolved. See ServiceLookupDiagnostics for inspected GetService methods and invocation errors.");
                 return;
             }
 
