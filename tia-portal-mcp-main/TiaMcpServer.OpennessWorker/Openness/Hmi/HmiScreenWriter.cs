@@ -845,11 +845,11 @@ public static class HmiScreenWriter
                             "'SetTagValue' requires a non-null JSON value.");
                     var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
                     var expression = NativeFunctionValueExpression(jsonValue);
-                    // Prefer caller-supplied JavaScript so the MCP client can generate
-                    // any script dynamically. Retain this generated SetTagValue body only
-                    // as a backward-compatible fallback when Script was not supplied.
+                    // SetTagValue is a legacy action label only. JavaScript must always
+                    // come from the caller; never synthesize a script inside the MCP server.
                     if (string.IsNullOrWhiteSpace(scriptBody))
-                        scriptBody = $"let tag = Tags({QuoteFunctionString(tag.Name)});\n tag.Write({expression});";
+                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                            "'SetTagValue' requires caller-supplied JavaScript in Script. The MCP server does not generate script content.");
                 }
                 else
                 {
@@ -941,16 +941,19 @@ public static class HmiScreenWriter
     }
 
     // In Unified Openness, EventHandler.Script is an IHmiScript object, not a string.
-    // Write the supplied JavaScript body directly through ScriptCode and verify the
-    // value returned by the same IHmiScript instance.
+    // Use the published IHmiScript interface for COM-backed objects, then reacquire
+    // the Script object from the handler to verify that TIA Portal retained the write.
     private static void SetButtonEventScript(object handler, string scriptCode, bool overwriteExistingScript = true)
     {
-        var scriptContainer = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)
+        var scriptProperty = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The button event handler does not expose its IHmiScript Script object.");
+        var scriptContainer = scriptProperty.GetValue(handler)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "TIA Portal returned no IHmiScript object for the button event handler.");
 
-        var scriptCodeProperty = scriptContainer.GetType().GetProperty("ScriptCode", BindingFlags.Instance | BindingFlags.Public);
-        if (scriptCodeProperty?.CanRead != true || scriptCodeProperty.CanWrite != true ||
+        var scriptCodeProperty = ResolveHmiScriptCodeProperty(scriptContainer.GetType());
+        if (scriptCodeProperty.CanRead != true || scriptCodeProperty.CanWrite != true ||
             scriptCodeProperty.PropertyType != typeof(string))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"The button event IHmiScript object '{scriptContainer.GetType().FullName}' does not expose readable/writable string ScriptCode.");
@@ -966,13 +969,33 @@ public static class HmiScreenWriter
             NormalizeScriptLineEndings(scriptCode), StringComparison.Ordinal))
             return;
 
+        // Invoke the documented IHmiScript interface setter rather than a concrete
+        // COM proxy property accessor, which may only update a transient wrapper.
         scriptCodeProperty.SetValue(scriptContainer, scriptCode);
 
-        var actual = scriptCodeProperty.GetValue(scriptContainer) as string ?? string.Empty;
+        // Reacquire the Script object: reading the original proxy can return a stale
+        // value even when the Openness setter has completed.
+        var refreshedScript = scriptProperty.GetValue(handler)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                "TIA Portal returned no IHmiScript object after assigning the button event ScriptCode.");
+        var refreshedProperty = ResolveHmiScriptCodeProperty(refreshedScript.GetType());
+        var actual = refreshedProperty.GetValue(refreshedScript) as string ?? string.Empty;
         if (!string.Equals(NormalizeScriptLineEndings(actual),
             NormalizeScriptLineEndings(scriptCode), StringComparison.Ordinal))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain the requested button event ScriptCode (requested {scriptCode.Length} characters; read back {actual.Length}).");
+    }
+
+    private static PropertyInfo ResolveHmiScriptCodeProperty(Type runtimeType)
+    {
+        var interfaceProperty = runtimeType.GetInterfaces()
+            .Where(type => string.Equals(type.Name, "IHmiScript", StringComparison.Ordinal))
+            .Select(type => type.GetProperty("ScriptCode", BindingFlags.Instance | BindingFlags.Public))
+            .FirstOrDefault(property => property is not null);
+        return interfaceProperty
+            ?? runtimeType.GetProperty("ScriptCode", BindingFlags.Instance | BindingFlags.Public)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The button event IHmiScript object '{runtimeType.FullName}' does not expose ScriptCode.");
     }
 
     private static string NormalizeScriptLineEndings(string value) =>
