@@ -804,7 +804,7 @@ public static class HmiScreenWriter
             // In the V21 Openness event enum, Down is the physical button-press edge
             // shown as "Press" in the Unified editor. Tapped is the completed
             // left-mouse click and must never be used as a fallback for Press.
-            if ((functionValue is null || functionValue == "SetTagValue") && string.Equals(eventLookup, "Press", StringComparison.OrdinalIgnoreCase))
+            if (functionValue is null && string.Equals(eventLookup, "Press", StringComparison.OrdinalIgnoreCase))
             {
                 eventLookup = available.FirstOrDefault(name => string.Equals(name, "Down", StringComparison.OrdinalIgnoreCase))
                     ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -833,29 +833,8 @@ public static class HmiScreenWriter
                     continue;
                 }
 
-                if (functionValue == "SetTagValue")
-                {
-                    if (string.IsNullOrWhiteSpace(tagNameValue))
-                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                            "'SetTagValue' requires tagName.");
-                    var valueElement = entryType.GetProperty("Value", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
-                    if (valueElement is not System.Text.Json.JsonElement jsonValue ||
-                        jsonValue.ValueKind is System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined)
-                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                            "'SetTagValue' requires a non-null JSON value.");
-                    var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
-                    var expression = NativeFunctionValueExpression(jsonValue);
-                    // SetTagValue is a legacy action label only. JavaScript must always
-                    // come from the caller; never synthesize a script inside the MCP server.
-                    if (string.IsNullOrWhiteSpace(scriptBody))
-                        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                            "'SetTagValue' requires caller-supplied JavaScript in Script. The MCP server does not generate script content.");
-                }
-                else
-                {
-                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        $"'buttonEvents.function' does not support '{functionValue}'. Supported functions: InvertBitInTag, SetTagValue.");
-                }
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"'buttonEvents.function' does not support '{functionValue}'. For JavaScript, omit Function and supply the complete code in Script. The only supported native function is InvertBitInTag.");
             }
             if (string.IsNullOrWhiteSpace(scriptBody))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
