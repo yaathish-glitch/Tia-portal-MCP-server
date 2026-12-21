@@ -16,6 +16,7 @@ public sealed class SiVarcDiagnosticInfo
     public string? LiveServiceType { get; set; }
     public List<SiVarcCompositionInfo> Compositions { get; set; } = new();
     public List<string> Diagnostics { get; set; } = new();
+    public List<string> ServiceLookupDiagnostics { get; set; } = new();
     public bool ProjectWasModified { get; set; }
 }
 public sealed class SiVarcAssemblyInfo
