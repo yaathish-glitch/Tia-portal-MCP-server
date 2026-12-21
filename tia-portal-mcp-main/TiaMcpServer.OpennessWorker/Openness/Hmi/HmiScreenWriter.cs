@@ -938,9 +938,10 @@ public static class HmiScreenWriter
         SetButtonEventScript(handler, ButtonScript(item.Name, eventName, tag.Name, action));
     }
 
-    // Unified creates the event's export-function declaration itself. Keep that
-    // declaration intact and insert user JavaScript only between its braces.
-    private static void SetButtonEventScript(object handler, string scriptBody, bool overwriteExistingScript = true)
+    // In Unified Openness, EventHandler.Script is an IHmiScript object, not a string.
+    // Write the supplied JavaScript body directly through ScriptCode and verify the
+    // value returned by the same IHmiScript instance.
+    private static void SetButtonEventScript(object handler, string scriptCode, bool overwriteExistingScript = true)
     {
         var scriptContainer = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)?.GetValue(handler)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -953,51 +954,23 @@ public static class HmiScreenWriter
                 $"The button event IHmiScript object '{scriptContainer.GetType().FullName}' does not expose readable/writable string ScriptCode.");
 
         var currentScript = scriptCodeProperty.GetValue(scriptContainer) as string ?? string.Empty;
-        var normalizedCurrent = NormalizeScriptLineEndings(currentScript);
-        var normalizedBody = NormalizeScriptLineEndings(ExtractButtonEventBody(scriptBody)).Trim();
-        var openingBrace = normalizedCurrent.IndexOf('{');
-        var closingBrace = normalizedCurrent.LastIndexOf('}');
-
-        if (openingBrace < 0 || closingBrace <= openingBrace ||
-            !normalizedCurrent.Substring(0, openingBrace).TrimStart().StartsWith("export function ", StringComparison.Ordinal))
-            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                "TIA Portal did not provide the default JavaScript export-function wrapper for this event. The script body was not written.");
-
-        var existingBody = normalizedCurrent.Substring(openingBrace + 1, closingBrace - openingBrace - 1).Trim();
-        if (!string.IsNullOrWhiteSpace(existingBody) &&
-            !string.Equals(existingBody, normalizedBody, StringComparison.Ordinal) &&
+        if (!string.IsNullOrWhiteSpace(currentScript) &&
+            !string.Equals(NormalizeScriptLineEndings(currentScript), NormalizeScriptLineEndings(scriptCode), StringComparison.Ordinal) &&
             !overwriteExistingScript)
             throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                "This button event already contains JavaScript. Set overwriteExistingScript=true only if you intend to replace its body.");
+                "This button event already contains a JavaScript handler. Set overwriteExistingScript=true only if you intend to replace it.");
 
-        if (string.Equals(existingBody, normalizedBody, StringComparison.Ordinal))
+        if (string.Equals(NormalizeScriptLineEndings(currentScript),
+            NormalizeScriptLineEndings(scriptCode), StringComparison.Ordinal))
             return;
 
-        // Preserve TIA Portal's exact generated function declaration and closing
-        // brace. Only replace the content inside the function body.
-        var prefix = normalizedCurrent.Substring(0, openingBrace + 1);
-        var suffix = normalizedCurrent.Substring(closingBrace);
-        var updatedScript = string.IsNullOrWhiteSpace(normalizedBody)
-            ? $"{prefix}{suffix}"
-            : $"{prefix}\\n{normalizedBody}\\n{suffix}";
+        scriptCodeProperty.SetValue(scriptContainer, scriptCode);
 
-        scriptCodeProperty.SetValue(scriptContainer, updatedScript);
-
-        // Read back the complete handler and verify both the generated wrapper
-        // and the requested body survived the Openness write.
         var actual = scriptCodeProperty.GetValue(scriptContainer) as string ?? string.Empty;
-        var normalizedActual = NormalizeScriptLineEndings(actual);
-        var actualOpen = normalizedActual.IndexOf('{');
-        var actualClose = normalizedActual.LastIndexOf('}');
-        var actualBody = actualOpen >= 0 && actualClose > actualOpen
-            ? normalizedActual.Substring(actualOpen + 1, actualClose - actualOpen - 1).Trim()
-            : string.Empty;
-
-        if (actualOpen < 0 || actualClose <= actualOpen ||
-            !normalizedActual.Substring(0, actualOpen).TrimStart().StartsWith("export function ", StringComparison.Ordinal) ||
-            !string.Equals(actualBody, normalizedBody, StringComparison.Ordinal))
+        if (!string.Equals(NormalizeScriptLineEndings(actual),
+            NormalizeScriptLineEndings(scriptCode), StringComparison.Ordinal))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                $"TIA Portal did not retain the requested JavaScript event body (requested {normalizedBody.Length} characters; read back {actualBody.Length}).");
+                $"TIA Portal did not retain the requested button event ScriptCode (requested {scriptCode.Length} characters; read back {actual.Length}).");
     }
 
     private static string NormalizeScriptLineEndings(string value) =>
