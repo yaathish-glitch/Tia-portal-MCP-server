@@ -128,7 +128,7 @@ internal static class SiVarcApiDiagnostic
     {
         try
         {
-            var serviceType = sivarcAssembly.GetTypes().FirstOrDefault(type =>
+            var serviceType = GetLoadableTypes(sivarcAssembly).FirstOrDefault(type =>
                 string.Equals(type.FullName, "Siemens.Engineering.SiVArc.Sivarc", StringComparison.Ordinal));
             if (serviceType is null)
             {
@@ -198,6 +198,7 @@ internal static class SiVarcApiDiagnostic
         if (getInfos.Invoke(target, null) is not System.Collections.IEnumerable infos) return;
         foreach (var info in infos)
         {
+            if (result.Compositions.Count >= 200) break;
             if (info is null) continue;
             var infoType = info.GetType();
             var name = infoType.GetProperty("Name")?.GetValue(info) as string;
