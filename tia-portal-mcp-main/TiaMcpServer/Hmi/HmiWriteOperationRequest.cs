@@ -28,7 +28,7 @@ public sealed class HmiWriteOperationRequest : IOperationBatchItem
     public string? TagProperty { get; set; }
     public string? TagName { get; set; }
     public string? ButtonAction { get; set; }
-    [Description("Configure button event handlers. For native SetTagValue, use exactly { event: 'Press', function: 'SetTagValue', tagName: '<existing HMI tag>', value: 1 }. This creates the native system-function entry on the actual Press event. Never use Click left mouse button or a JavaScript Tapped handler as a substitute.")]
+    [Description("Configure button event handlers. For native SetTagValue, use { event: 'Press', function: 'SetTagValue', tagName: '<existing HMI tag>', value: 1 }. This creates a native function-list entry only when the installed SiVArc Openness API exposes PluginProvider (V21.1+); V21 Update 2 without that API returns an explicit unsupported error. Never substitute Click, Tapped or JavaScript for the native Press function.")]
     public List<HmiButtonEventInfo>? ButtonEvents { get; set; }
     public List<HmiIoFieldPropertyChangeInfo>? IoFieldProperties { get; set; }
     public string? NewName { get; set; }
