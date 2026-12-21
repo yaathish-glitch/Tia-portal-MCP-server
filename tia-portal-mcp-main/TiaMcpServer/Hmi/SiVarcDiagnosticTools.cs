@@ -11,7 +11,7 @@ namespace TiaMcpServer.Hmi;
 public sealed class SiVarcDiagnosticTools
 {
     [McpServerTool(Name = "hmi_diagnose_sivarc_api", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
-    [Description("Read-only inspection of the installed Siemens SiVArc API. Reports assembly version/location and public types, properties, methods and enums related to PluginProvider, HMI events, and native system functions. Does not create, update, delete, or save project objects.")]
+    [Description("Read-only inspection of the installed Siemens SiVArc API. Reports the installed SiVArc API and reads live SiVArc engineering-composition metadata, including rule folders and tables. Does not create, update, delete, generate, or save project objects.")]
     public static async Task<CallToolResult> Diagnose(
         OpennessWorkerClient workerClient,
         [Description("Optional Unified HMI software or device name.")] string? hmiName = null,
