@@ -80,51 +80,50 @@ internal static class SiVarcApiDiagnostic
         result.Assembly.FullName = sivarc.FullName;
         result.Assembly.Location = Safe(() => sivarc.Location);
 
-        var types = GetLoadableTypes(sivarc).ToList();
-        var relevantTypes = types.Where(type =>
-                type.Name.Contains("PluginProvider", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("EventHandlerComposition", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("EventComposition", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("SivarFunctionComposition", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("SystemFunctionName", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("FunctionParameter", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("HmiScreenEventType", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("SivarFunction", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("Sivarc", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("ScreenRules", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("TagRules", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("AdvancedTagRules", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("AlarmRules", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("TextlistRules", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Equals("CopyRules", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("ScreenRuleFolder", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("ScreenRuleTable", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("TagRuleFolder", StringComparison.OrdinalIgnoreCase)
-                || type.Name.Contains("TagRuleTable", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(type => type.FullName, StringComparer.Ordinal);
+        // Search every already-loaded Siemens engineering assembly, not only SiVArc.
+        // Siemens may place the provider, event enums, or composition types in a
+        // companion assembly. This is a read-only reflection scan; it does not load
+        // arbitrary DLLs or invoke engineering operations.
+        var siemensAssemblies = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+            .Distinct()
+            .ToArray();
+        var typeInventory = siemensAssemblies
+            .SelectMany(assembly => GetLoadableTypes(assembly).Select(type => (Assembly: assembly, Type: type)))
+            .ToArray();
+        var relevantTypes = typeInventory
+            .Where(entry => IsRelevantApiType(entry.Type))
+            .OrderBy(entry => entry.Assembly.GetName().Name, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Type.FullName, StringComparer.Ordinal);
 
-        foreach (var type in relevantTypes)
-            result.Types.Add(Describe(type));
+        foreach (var entry in relevantTypes)
+            result.Types.Add(Describe(entry.Type));
 
-        if (!types.Any(type => type.Name == "PluginProvider"))
-            result.Diagnostics.Add("PluginProvider was not found in the SiVArc assembly. The API may expose it from another Siemens assembly or namespace.");
+        var pluginProvider = typeInventory.FirstOrDefault(entry =>
+            string.Equals(entry.Type.Name, "PluginProvider", StringComparison.Ordinal));
+        result.Diagnostics.Add(pluginProvider.Type is null
+            ? "PluginProvider was not found in any already-loaded Siemens.Engineering assembly."
+            : $"PluginProvider found in {pluginProvider.Assembly.GetName().Name}: {pluginProvider.Type.FullName}");
 
-        var eventEnum = types.FirstOrDefault(type => type.IsEnum
-            && type.Name.Contains("HmiScreenEventType", StringComparison.OrdinalIgnoreCase));
-        if (eventEnum is null)
-            result.Diagnostics.Add("No HMI screen event enum matching HmiScreenEventType was found in SiVArc.");
-        else
-            result.Diagnostics.Add("HMI event enum values: " + string.Join(", ", Enum.GetNames(eventEnum)));
+        var eventEnums = typeInventory.Where(entry => entry.Type.IsEnum
+            && (entry.Type.Name.Contains("HmiScreenEventType", StringComparison.OrdinalIgnoreCase)
+                || entry.Type.Name.Contains("ScreenEvent", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (eventEnums.Length == 0)
+            result.Diagnostics.Add("No HMI/screen event enum was found in the already-loaded Siemens.Engineering assemblies.");
+        foreach (var entry in eventEnums)
+            result.Diagnostics.Add($"Event enum {entry.Type.FullName} ({entry.Assembly.GetName().Name}): {string.Join(", ", Enum.GetNames(entry.Type))}");
 
-        var functionEnum = types.FirstOrDefault(type => type.IsEnum && type.Name == "SystemFunctionName");
-        if (functionEnum is null)
-            result.Diagnostics.Add("SystemFunctionName enum was not found in SiVArc.");
-        else
+        var functionEnums = typeInventory.Where(entry => entry.Type.IsEnum
+            && entry.Type.Name.Contains("SystemFunctionName", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (functionEnums.Length == 0)
+            result.Diagnostics.Add("No SystemFunctionName enum was found in the already-loaded Siemens.Engineering assemblies.");
+        foreach (var entry in functionEnums)
         {
-            var names = Enum.GetNames(functionEnum);
-            result.Diagnostics.Add("SystemFunctionName contains SetTagValue: "
-                + names.Any(name => string.Equals(name, "SetTagValue", StringComparison.OrdinalIgnoreCase)));
-            result.Diagnostics.Add("System function names: " + string.Join(", ", names));
+            var names = Enum.GetNames(entry.Type);
+            result.Diagnostics.Add($"System-function enum {entry.Type.FullName} ({entry.Assembly.GetName().Name}) contains SetTagValue: "
+                + names.Any(name => string.Equals(name, "SetTagValue", StringComparison.OrdinalIgnoreCase))
+                + ". Values: " + string.Join(", ", names));
         }
 
         InspectLiveSiVarcProject(project, sivarc, result);
@@ -243,6 +242,31 @@ internal static class SiVarcApiDiagnostic
                 entry.ReadError = exception.GetType().Name + ": " + exception.Message;
             }
         }
+    }
+
+    private static bool IsRelevantApiType(Type type)
+    {
+        var name = type.Name;
+        return name.Contains("PluginProvider", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("EventHandlerComposition", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("EventComposition", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("SivarFunctionComposition", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("SystemFunctionName", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("FunctionParameter", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("HmiScreenEventType", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("ScreenEvent", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("SivarFunction", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Sivarc", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ScreenRules", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("TagRules", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("AdvancedTagRules", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("AlarmRules", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("TextlistRules", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("CopyRules", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("ScreenRuleFolder", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("ScreenRuleTable", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("TagRuleFolder", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("TagRuleTable", StringComparison.OrdinalIgnoreCase);
     }
 
     private static SiVarcTypeInfo Describe(Type type)
