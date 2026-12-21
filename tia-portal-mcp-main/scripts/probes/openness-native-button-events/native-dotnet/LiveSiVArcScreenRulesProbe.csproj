@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LiveSiVArcScreenRulesProbe</AssemblyName>
+  </PropertyGroup>
+  <PropertyGroup>
+    <TiaPortalV21Dir Condition="'$(TiaPortalV21Dir)' == ''">C:\Program Files\Siemens\Automation\Portal V21\PublicAPI\V21\net48</TiaPortalV21Dir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Siemens.Engineering.Base">
+      <HintPath>$(TiaPortalV21Dir)\Siemens.Engineering.Base.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Siemens.Engineering.Sivarc">
+      <HintPath>$(TiaPortalV21Dir)\Siemens.Engineering.Sivarc.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="ValidateSiemensReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Base.dll')" Text="Missing Siemens.Engineering.Base.dll in $(TiaPortalV21Dir)" />
+    <Error Condition="!Exists('$(TiaPortalV21Dir)\Siemens.Engineering.Sivarc.dll')" Text="Missing Siemens.Engineering.Sivarc.dll in $(TiaPortalV21Dir)" />
+  </Target>
+</Project>
