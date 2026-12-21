@@ -845,9 +845,11 @@ public static class HmiScreenWriter
                             "'SetTagValue' requires a non-null JSON value.");
                     var tag = HmiTagLookup.FindUnique(software, tagNameValue, describe: true);
                     var expression = NativeFunctionValueExpression(jsonValue);
-                    // SetTagValue is deliberately emitted as Unified JavaScript on the
-                    // button's Press/Down event, not as a native function-list entry.
-                    scriptBody = $"let tag = Tags({QuoteFunctionString(tag.Name)});\n tag.Write({expression});";
+                    // Prefer caller-supplied JavaScript so the MCP client can generate
+                    // any script dynamically. Retain this generated SetTagValue body only
+                    // as a backward-compatible fallback when Script was not supplied.
+                    if (string.IsNullOrWhiteSpace(scriptBody))
+                        scriptBody = $"let tag = Tags({QuoteFunctionString(tag.Name)});\n tag.Write({expression});";
                 }
                 else
                 {
