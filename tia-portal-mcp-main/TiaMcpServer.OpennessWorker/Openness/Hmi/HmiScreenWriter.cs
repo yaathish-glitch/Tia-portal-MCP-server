@@ -812,9 +812,6 @@ public static class HmiScreenWriter
             }
             if (functionValue is not null)
             {
-                if (functionValue == "SetTagValue" && eventNameValue != "Press")
-                    throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                        "'SetTagValue' requires the exact 'Press' event. Click, Tapped, Down, Release, and other events are not substitutes.");
                 if (eventNameValue is not ("Press" or "Down"))
                     throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                         $"'{functionValue}' is supported only for the button Press/Down event.");
@@ -893,33 +890,15 @@ public static class HmiScreenWriter
     /// </summary>
     private static void BindButtonAction(HmiSoftware software, HmiScreenItemBase item, string tagName, string action)
     {
-        var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
         if (action == "invertBit")
         {
+            var tag = HmiTagLookup.FindUnique(software, tagName, describe: true);
             BindNativeInvertBitFunction(item, tag.Name, 0, "Press");
             return;
         }
 
-        var handlers = item.GetType().GetProperty("EventHandlers", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
-            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose EventHandlers on HmiButton.");
-        var create = handlers.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .FirstOrDefault(method => method.Name == "Create" && !method.IsGenericMethodDefinition
-                && method.GetParameters().Length == 1 && method.GetParameters()[0].ParameterType.IsEnum)
-            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The loaded TIA Portal Openness API does not expose EventHandlers.Create(<event type>).");
-        var eventType = create.GetParameters()[0].ParameterType;
-        var available = Enum.GetNames(eventType);
-        var eventName = PressEventNames.Select(c => available.FirstOrDefault(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase)))
-            .FirstOrDefault(n => n is not null)
-            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"No press-like button event was found. Available event types: {string.Join(", ", available)}.");
-
-        var existing = ((System.Collections.IEnumerable)handlers).Cast<object>().FirstOrDefault(h =>
-            string.Equals(h.GetType().GetProperty("EventType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(h)?.ToString(),
-                eventName, StringComparison.OrdinalIgnoreCase));
-        var handler = existing ?? Invoke(create, handlers, new[] { Enum.Parse(eventType, eventName, true) });
-        SetButtonEventScript(handler, ButtonScript(item.Name, eventName, tag.Name, action));
+        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+            "'buttonAction' no longer generates JavaScript inside the MCP server. Have Claude generate the required JavaScript and supply it through buttonEvents[].script.");
     }
 
     // In Unified Openness, EventHandler.Script is an IHmiScript object, not a string.
@@ -1169,17 +1148,6 @@ public static class HmiScreenWriter
         valueExpression.SetValue(parameter, expression);
     }
 
-    private static string ButtonScript(string itemName, string eventName, string tagName, string action)
-    {
-        var tag = tagName.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        var body = action switch
-        {
-            "setBit" => $"Tags(\"{tag}\").Write(true);",
-            "resetBit" => $"Tags(\"{tag}\").Write(false);",
-            _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "'buttonAction' must be setBit or resetBit when using script handlers."),
-        };
-        return $"export function {itemName}_On{eventName}(item, x, y, modifiers, trigger) {{\n    {body}\n}}";
-    }
 
     private static HmiScreen CreateScreenNative(HmiScreenComposition screens, string name)
     {
