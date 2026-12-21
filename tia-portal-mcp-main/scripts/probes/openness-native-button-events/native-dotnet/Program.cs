@@ -177,6 +177,11 @@ internal static class Program
             report["GetterStatus"] = value == null ? "ReturnedNull" : "ReturnedValue";
             report["ValueRuntimeType"] = value == null ? null : value.GetType().FullName;
             report["ValueAssembly"] = value == null ? null : value.GetType().Assembly.GetName().Name;
+            if (value != null)
+            {
+                report["CollectionTypeDetails"] = DescribeType(value.GetType());
+                report["EngineeringCompositionInfos"] = ReadEngineeringCompositionInfos(value);
+            }
 
             var items = new List<object>();
             var enumerable = value as IEnumerable;
@@ -217,6 +222,54 @@ internal static class Program
             report["Items"] = new List<object>();
         }
         return report;
+    }
+
+    private static object ReadEngineeringCompositionInfos(object target)
+    {
+        var result = new Dictionary<string, object>();
+        try
+        {
+            var engineeringObject = target.GetType().GetInterfaces()
+                .FirstOrDefault(i => i.FullName == "Siemens.Engineering.IEngineeringObject");
+            if (engineeringObject == null)
+            {
+                result["Status"] = "IEngineeringObjectNotImplemented";
+                return result;
+            }
+
+            var method = engineeringObject.GetMethod("GetCompositionInfos", Type.EmptyTypes);
+            if (method == null)
+            {
+                result["Status"] = "GetCompositionInfosNotFound";
+                return result;
+            }
+
+            var raw = method.Invoke(target, null);
+            result["Status"] = raw == null ? "ReturnedNull" : "ReturnedValue";
+            result["ReturnType"] = raw == null ? null : raw.GetType().FullName;
+            var entries = new List<object>();
+            var enumerable = raw as IEnumerable;
+            if (enumerable != null)
+            {
+                foreach (var entry in enumerable)
+                {
+                    if (entries.Count >= 200)
+                    {
+                        entries.Add(new { Truncated = true, Reason = "Safety limit of 200 composition descriptors reached." });
+                        break;
+                    }
+                    entries.Add(DescribeType(entry.GetType()));
+                }
+            }
+            result["Entries"] = entries;
+            result["Count"] = entries.Count;
+        }
+        catch (Exception ex)
+        {
+            result["Status"] = "ThrewException";
+            result["Error"] = Unwrap(ex).ToString();
+        }
+        return result;
     }
 
     private static IEnumerable<PropertyInfo> FindProperties(Type type, string name)
