@@ -122,6 +122,14 @@ try {
         }
     }
 
+    # Materialize collections before constructing the result. Windows PowerShell 5.1
+    # can throw "Argument types do not match" when generic List<T> and pipeline
+    # collections are implicitly converted inside a hashtable expression.
+    $assemblyResolutionLog = $script:AssemblyLoadLog.ToArray()
+    $publicTypeCount = @($types | Where-Object { $_.IsPublic -or $_.IsNestedPublic }).Count
+    $relevantPublicTypeArray = @($publicTypes)
+    $relevantPublicTypeCount = $relevantPublicTypeArray.Count
+
     $result = [pscustomobject]@{
         Scope = "Read-only runtime metadata inspection of Siemens.Engineering.Sivarc.dll and dependencies"
         PublicApiDirectory = $PublicApiDirectory
@@ -132,10 +140,10 @@ try {
             ProductVersion = (Get-Item -LiteralPath $sivarcPath).VersionInfo.ProductVersion
             Path = $sivarcPath
         }
-        AssemblyResolutionLog = @($script:AssemblyLoadLog)
-        PublicTypeCount = @($types | Where-Object { $_.IsPublic -or $_.IsNestedPublic }).Count
-        RelevantPublicTypes = @($publicTypes)
-        RelevantPublicTypeCount = @($publicTypes).Count
+        AssemblyResolutionLog = $assemblyResolutionLog
+        PublicTypeCount = $publicTypeCount
+        RelevantPublicTypes = $relevantPublicTypeArray
+        RelevantPublicTypeCount = $relevantPublicTypeCount
         Safety = "No TIA Portal instance was attached. No project was opened, generated, or modified."
         Interpretation = "This report inventories available public SiVArc API metadata. It does not prove that a discovered API can safely target an existing non-generated screen object."
     }
