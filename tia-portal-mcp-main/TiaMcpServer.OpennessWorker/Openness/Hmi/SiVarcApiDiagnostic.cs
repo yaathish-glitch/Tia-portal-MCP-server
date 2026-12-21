@@ -218,23 +218,7 @@ internal static class SiVarcApiDiagnostic
                 var child = getComposition.Invoke(target, new object[] { name });
                 if (child is null) continue;
                 entry.RuntimeType = child.GetType().FullName;
-                var childEngineeringObject = child.GetType().GetInterfaces()
-                    .FirstOrDefault(type => type.FullName == "Siemens.Engineering.IEngineeringObject");
-                var childGetInfos = childEngineeringObject?.GetMethod("GetCompositionInfos");
-                if (childGetInfos?.Invoke(child, null) is System.Collections.IEnumerable nested)
-                {
-                    foreach (var nestedInfo in nested)
-                    {
-                        if (nestedInfo is null) continue;
-                        var nestedType = nestedInfo.GetType();
-                        result.Compositions.Add(new SiVarcCompositionInfo
-                        {
-                            Path = entry.Path + "/" + (nestedType.GetProperty("Name")?.GetValue(nestedInfo) as string ?? "(unnamed)"),
-                            Name = nestedType.GetProperty("Name")?.GetValue(nestedInfo) as string,
-                            DeclaredType = (nestedType.GetProperty("Type")?.GetValue(nestedInfo) as Type)?.FullName
-                        });
-                    }
-                }
+                InspectEngineeringCompositions(child, entry.Path, result, depth + 1);
             }
             catch (Exception exception)
             {
