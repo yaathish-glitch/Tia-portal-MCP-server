@@ -116,8 +116,131 @@ internal static class SiVarcApiDiagnostic
             result.Diagnostics.Add("System function names: " + string.Join(", ", names));
         }
 
-        result.Diagnostics.Add("No event lookup, function creation, property setter, composition mutation, or project Save() was invoked.");
+        InspectLiveSiVarcProject(project, sivarc, result);
+        result.Diagnostics.Add("Inspection is read-only: no event lookup, function creation, property setter, composition mutation, generation, or project Save() was invoked.");
         return result;
+    }
+
+    
+    // SiVArc's rule collections implement Siemens engineering compositions, not IEnumerable.
+    // Inspect them through the public engineering metadata contract and never call Create/Set/Generate.
+    private static void InspectLiveSiVarcProject(ProjectBase project, Assembly sivarcAssembly, SiVarcDiagnosticInfo result)
+    {
+        try
+        {
+            var serviceType = sivarcAssembly.GetTypes().FirstOrDefault(type =>
+                string.Equals(type.FullName, "Siemens.Engineering.SiVArc.Sivarc", StringComparison.Ordinal));
+            if (serviceType is null)
+            {
+                result.Diagnostics.Add("SiVArc service type was not found in the loaded assembly.");
+                return;
+            }
+
+            var service = TryGetService(project, serviceType);
+            if (service is null)
+            {
+                result.Diagnostics.Add("SiVArc assembly is loaded, but the live project service could not be resolved through the public GetService API.");
+                return;
+            }
+
+            result.LiveServiceAvailable = true;
+            result.LiveServiceType = service.GetType().FullName;
+            InspectEngineeringCompositions(service, "SiVArc", result, 0);
+        }
+        catch (Exception exception)
+        {
+            result.Diagnostics.Add("Live SiVArc composition inspection failed: " + exception.GetType().Name + ": " + exception.Message);
+        }
+    }
+
+    private static object? TryGetService(ProjectBase project, Type serviceType)
+    {
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance;
+        var instanceMethod = project.GetType().GetMethods(flags)
+            .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
+                && method.GetGenericArguments().Length == 1 && method.GetParameters().Length == 0);
+        if (instanceMethod is not null)
+            return instanceMethod.MakeGenericMethod(serviceType).Invoke(project, null);
+
+        // Some Openness versions expose GetService as an extension method.
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type[] types;
+            try { types = assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException exception) { types = exception.Types.Where(type => type is not null).Cast<Type>().ToArray(); }
+            catch { continue; }
+
+            foreach (var type in types.Where(type => type.IsAbstract && type.IsSealed))
+            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            {
+                if (method.Name != "GetService" || !method.IsGenericMethodDefinition
+                    || method.GetGenericArguments().Length != 1) continue;
+                var parameters = method.GetParameters();
+                if (parameters.Length != 1 || !parameters[0].ParameterType.IsAssignableFrom(project.GetType())) continue;
+                try { return method.MakeGenericMethod(serviceType).Invoke(null, new object[] { project }); }
+                catch { /* Try another public extension overload. */ }
+            }
+        }
+        return null;
+    }
+
+    private static void InspectEngineeringCompositions(object target, string path, SiVarcDiagnosticInfo result, int depth)
+    {
+        if (depth > 2) return;
+        var engineeringObject = target.GetType().GetInterfaces()
+            .FirstOrDefault(type => type.FullName == "Siemens.Engineering.IEngineeringObject");
+        if (engineeringObject is null) return;
+
+        var getInfos = engineeringObject.GetMethod("GetCompositionInfos");
+        var getComposition = engineeringObject.GetMethod("GetComposition");
+        if (getInfos is null || getComposition is null) return;
+
+        if (getInfos.Invoke(target, null) is not System.Collections.IEnumerable infos) return;
+        foreach (var info in infos)
+        {
+            if (info is null) continue;
+            var infoType = info.GetType();
+            var name = infoType.GetProperty("Name")?.GetValue(info) as string;
+            var childType = infoType.GetProperty("Type")?.GetValue(info) as Type;
+            if (string.IsNullOrWhiteSpace(name)) continue;
+
+            var entry = new SiVarcCompositionInfo
+            {
+                Path = path + "/" + name,
+                Name = name,
+                DeclaredType = childType?.FullName
+            };
+            result.Compositions.Add(entry);
+
+            if (depth >= 2) continue;
+            try
+            {
+                var child = getComposition.Invoke(target, new object[] { name });
+                if (child is null) continue;
+                entry.RuntimeType = child.GetType().FullName;
+                var childEngineeringObject = child.GetType().GetInterfaces()
+                    .FirstOrDefault(type => type.FullName == "Siemens.Engineering.IEngineeringObject");
+                var childGetInfos = childEngineeringObject?.GetMethod("GetCompositionInfos");
+                if (childGetInfos?.Invoke(child, null) is System.Collections.IEnumerable nested)
+                {
+                    foreach (var nestedInfo in nested)
+                    {
+                        if (nestedInfo is null) continue;
+                        var nestedType = nestedInfo.GetType();
+                        result.Compositions.Add(new SiVarcCompositionInfo
+                        {
+                            Path = entry.Path + "/" + (nestedType.GetProperty("Name")?.GetValue(nestedInfo) as string ?? "(unnamed)"),
+                            Name = nestedType.GetProperty("Name")?.GetValue(nestedInfo) as string,
+                            DeclaredType = (nestedType.GetProperty("Type")?.GetValue(nestedInfo) as Type)?.FullName
+                        });
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                entry.ReadError = exception.GetType().Name + ": " + exception.Message;
+            }
+        }
     }
 
     private static SiVarcTypeInfo Describe(Type type)
