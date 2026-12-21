@@ -857,10 +857,13 @@ public static class HmiScreenWriter
                         $"'buttonEvents.function' does not support '{functionValue}'. Supported functions: InvertBitInTag, SetTagValue.");
                 }
             }
-            if (scriptBody is null)
+            if (string.IsNullOrWhiteSpace(scriptBody))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    "Each button event entry requires a script or a supported function.");
+                    "The button event Script field is missing or empty. Claude must send the complete JavaScript in buttonEvents[].script; the MCP server will not generate a replacement.");
             scriptBody = ExtractButtonEventBody(scriptBody);
+            if (string.IsNullOrWhiteSpace(scriptBody))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "The supplied button event script contains no JavaScript after wrapper extraction. No event script was written.");
             var eventName = available.FirstOrDefault(name => string.Equals(name, eventLookup, StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     $"Unknown button event '{eventNameValue}'. Available events: {string.Join(", ", available)}.");
@@ -945,6 +948,10 @@ public static class HmiScreenWriter
     // the Script object from the handler to verify that TIA Portal retained the write.
     private static void SetButtonEventScript(object handler, string scriptCode, bool overwriteExistingScript = true)
     {
+        if (string.IsNullOrWhiteSpace(scriptCode))
+            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                "Refusing to write an empty button event script. Supply JavaScript in the Script field.");
+
         var scriptProperty = handler.GetType().GetProperty("Script", BindingFlags.Instance | BindingFlags.Public)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The button event handler does not expose its IHmiScript Script object.");
