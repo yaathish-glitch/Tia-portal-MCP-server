@@ -187,6 +187,16 @@ public static class HmiScreenWriter
             HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem, null, write.ItemName, containerName: write.ScreenName);
             var fullName = ItemTypes[write.ItemType!];
             var type = ResolveScreenItemType(write.ItemType!, fullName);
+
+            // SetTagValue uses the optional SiVArc plug-in event API. Check the
+            // installed API before creating the screen item so an unsupported
+            // TIA release cannot leave an orphan button behind.
+            if (write.ItemType == "button" && write.ButtonEvents?.Any(handler =>
+                string.Equals(handler?.Function, "SetTagValue", StringComparison.Ordinal)) == true)
+            {
+                PreflightNativeButtonSystemFunctionSupport(type, "SetTagValue");
+            }
+
             HmiScreenItemBase? item = null;
             Set(outcome, "Create", () => item = CreateItemNative(screen.ScreenItems, type, write.ItemName!));
             if (write.ItemType == "circle")
@@ -978,6 +988,30 @@ public static class HmiScreenWriter
             ["Tag"] = QuoteFunctionString(tagName),
             ["Bit number"] = bitNumber.ToString(System.Globalization.CultureInfo.InvariantCulture)
         });
+    }
+
+    /// <summary>
+    /// Checks the optional SiVArc API before a SetTagValue request creates a screen item.
+    /// This is intentionally limited to SetTagValue; existing JavaScript and
+    /// InvertBitInTag paths retain their current execution order and behavior.
+    /// </summary>
+    private static void PreflightNativeButtonSystemFunctionSupport(Type itemType, string functionName)
+    {
+        var sivarcAssembly = EnsureSiVarcAssemblyLoaded();
+        var pluginProviderType = GetLoadableTypes(sivarcAssembly!)
+            .FirstOrDefault(type => string.Equals(type.Name, "PluginProvider", StringComparison.Ordinal));
+        if (pluginProviderType is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed SiVArc assembly '{sivarcAssembly!.GetName().Version}' does not expose PluginProvider. " +
+                $"Native {functionName} event configuration requires the Unified HMI plug-in event API introduced in TIA Portal V21.1. " +
+                "No screen item was created.");
+
+        var getService = itemType.GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 0);
+        if (getService is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The loaded HMI item type '{itemType.FullName}' does not expose GetService<T>() for native {functionName} configuration. No screen item was created.");
     }
 
     /// <summary>
