@@ -24,7 +24,7 @@ $script:LoadedByPath = @{}
 $resolveHandler = [ResolveEventHandler]{
     param($sender, $eventArgs)
 
-    $simpleName = (New-Object Reflection.AssemblyName($eventArgs.Name)).Name
+    $simpleName = ([Reflection.AssemblyName]::new($eventArgs.Name)).Name
     $candidate = Join-Path $PublicApiDirectory ($simpleName + ".dll")
     if (Test-Path -LiteralPath $candidate -PathType Leaf) {
         try {
