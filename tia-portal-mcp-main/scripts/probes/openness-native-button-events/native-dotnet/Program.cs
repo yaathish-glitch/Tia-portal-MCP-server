@@ -102,41 +102,179 @@ internal static class Program
         result["SivarcServiceAvailable"] = false;
         result["SivarcServiceError"] = null;
         result["ScreenRules"] = new List<object>();
+
         try
         {
             var sivarcType = AppDomain.CurrentDomain.GetAssemblies()
                 .SelectMany(SafeTypes)
                 .FirstOrDefault(t => t.Name == "Sivarc" && t.Namespace == "Siemens.Engineering.SiVArc");
             if (sivarcType == null) throw new TypeLoadException("Siemens.Engineering.SiVArc.Sivarc type not found.");
+
+            result["SivarcApiType"] = DescribeType(sivarcType);
+
             var getService = project.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .FirstOrDefault(m => m.Name == "GetService" && m.IsGenericMethodDefinition &&
                     m.GetGenericArguments().Length == 1 && m.GetParameters().Length == 0);
             if (getService == null) throw new MissingMethodException(project.GetType().FullName, "GetService<T>()");
+
             var service = getService.MakeGenericMethod(sivarcType).Invoke(project, null);
             if (service == null) throw new InvalidOperationException("Project.GetService<Sivarc>() returned null.");
+
             result["SivarcServiceAvailable"] = true;
-            var rules = Read(service, "ScreenRules") as IEnumerable;
-            if (rules == null) throw new InvalidOperationException("SiVArc ScreenRules collection is unavailable.");
-            var summaries = (List<object>)result["ScreenRules"];
-            foreach (var rule in rules)
-            {
-                summaries.Add(new {
-                    RuleType = rule.GetType().FullName,
-                    Name = SafeRead(rule, "Name"),
-                    Enabled = SafeRead(rule, "Enabled"),
-                    Condition = SafeRead(rule, "Condition"),
-                    LayoutField = SafeRead(rule, "LayoutField"),
-                    LoopCount = SafeRead(rule, "LoopCount"),
-                    LibraryScreen = Summarize(SafeRead(rule, "LibraryScreen")),
-                    ProgramBlock = Summarize(SafeRead(rule, "ProgramBlock"))
-                });
-            }
+            result["SivarcRuntimeType"] = DescribeType(service.GetType());
+
+            var collectionNames = new[] { "ScreenRules", "TagRules", "AlarmRules", "CopyRules", "TextlistRules" };
+            var collections = new Dictionary<string, object>();
+            foreach (var collectionName in collectionNames)
+                collections[collectionName] = InspectCollectionProperty(service, sivarcType, collectionName);
+            result["RuleCollections"] = collections;
+
+            var screenRulesResult = collections["ScreenRules"] as Dictionary<string, object>;
+            if (screenRulesResult != null && screenRulesResult.ContainsKey("Items"))
+                result["ScreenRules"] = screenRulesResult["Items"];
         }
         catch (Exception ex)
         {
             result["SivarcServiceError"] = Unwrap(ex).ToString();
         }
         return result;
+    }
+
+    private static object InspectCollectionProperty(object service, Type apiType, string propertyName)
+    {
+        var report = new Dictionary<string, object>();
+        report["PropertyName"] = propertyName;
+        var properties = FindProperties(apiType, propertyName)
+            .Concat(FindProperties(service.GetType(), propertyName))
+            .GroupBy(p => p.DeclaringType.FullName + "|" + p.Name)
+            .Select(g => g.First()).ToList();
+
+        report["PropertyFound"] = properties.Count > 0;
+        report["Declarations"] = properties.Select(DescribeProperty).ToArray();
+        if (properties.Count == 0)
+        {
+            report["GetterStatus"] = "PropertyNotFoundOnApiOrRuntimeType";
+            report["Value"] = null;
+            report["Items"] = new List<object>();
+            return report;
+        }
+
+        object value = null;
+        Exception lastError = null;
+        PropertyInfo selected = properties.FirstOrDefault(p => p.DeclaringType == service.GetType()) ?? properties[0];
+        try
+        {
+            var getter = selected.GetGetMethod(false);
+            if (getter == null)
+            {
+                report["GetterStatus"] = "NoPublicGetter";
+                report["Value"] = null;
+                report["Items"] = new List<object>();
+                return report;
+            }
+
+            value = selected.GetValue(service, null);
+            report["GetterStatus"] = value == null ? "ReturnedNull" : "ReturnedValue";
+            report["ValueRuntimeType"] = value == null ? null : value.GetType().FullName;
+            report["ValueAssembly"] = value == null ? null : value.GetType().Assembly.GetName().Name;
+
+            var items = new List<object>();
+            var enumerable = value as IEnumerable;
+            if (enumerable != null && !(value is string))
+            {
+                try
+                {
+                    foreach (var item in enumerable)
+                    {
+                        if (items.Count >= 500)
+                        {
+                            items.Add(new { Truncated = true, Reason = "Safety limit of 500 items reached." });
+                            break;
+                        }
+                        items.Add(Summarize(item));
+                    }
+                    report["EnumerationStatus"] = "Succeeded";
+                }
+                catch (Exception enumerationError)
+                {
+                    report["EnumerationStatus"] = "Failed";
+                    report["EnumerationError"] = Unwrap(enumerationError).ToString();
+                }
+            }
+            else
+            {
+                report["EnumerationStatus"] = value == null ? "NotAttemptedNullValue" : "NotEnumerable";
+            }
+            report["Items"] = items;
+            report["ItemCount"] = items.Count;
+        }
+        catch (Exception ex)
+        {
+            lastError = Unwrap(ex);
+            report["GetterStatus"] = "ThrewException";
+            report["GetterError"] = lastError.ToString();
+            report["Value"] = null;
+            report["Items"] = new List<object>();
+        }
+        return report;
+    }
+
+    private static IEnumerable<PropertyInfo> FindProperties(Type type, string name)
+    {
+        var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
+                    BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var current = type;
+        while (current != null)
+        {
+            foreach (var property in current.GetProperties(flags).Where(p => p.Name == name))
+                yield return property;
+            current = current.BaseType;
+        }
+        foreach (var iface in type.GetInterfaces())
+            foreach (var property in iface.GetProperties(BindingFlags.Public | BindingFlags.NonPublic |
+                                                          BindingFlags.Instance | BindingFlags.Static))
+                if (property.Name == name) yield return property;
+    }
+
+    private static object DescribeType(Type type)
+    {
+        return new {
+            FullName = type.FullName,
+            Assembly = type.Assembly.GetName().Name,
+            IsPublic = type.IsPublic,
+            BaseType = type.BaseType == null ? null : type.BaseType.FullName,
+            Interfaces = type.GetInterfaces().Select(i => i.FullName).ToArray(),
+            Properties = type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic |
+                BindingFlags.Instance | BindingFlags.Static)
+                .Where(p => p.GetIndexParameters().Length == 0)
+                .Select(DescribeProperty).ToArray(),
+            Methods = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
+                BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(m => !m.IsSpecialName)
+                .Select(m => new {
+                    Name = m.Name,
+                    IsPublic = m.IsPublic,
+                    ReturnType = m.ReturnType.FullName,
+                    Parameters = m.GetParameters().Select(p => p.ParameterType.FullName + " " + p.Name).ToArray()
+                }).ToArray()
+        };
+    }
+
+    private static object DescribeProperty(PropertyInfo property)
+    {
+        var getter = property.GetGetMethod(true);
+        var setter = property.GetSetMethod(true);
+        return new {
+            Name = property.Name,
+            DeclaringType = property.DeclaringType == null ? null : property.DeclaringType.FullName,
+            PropertyType = property.PropertyType.FullName,
+            CanRead = property.CanRead,
+            CanWrite = property.CanWrite,
+            GetterIsPublic = getter != null && getter.IsPublic,
+            GetterIsStatic = getter != null && getter.IsStatic,
+            GetterIsAbstract = getter != null && getter.IsAbstract,
+            SetterIsPublic = setter != null && setter.IsPublic
+        };
     }
 
     private static object Summarize(object value)
