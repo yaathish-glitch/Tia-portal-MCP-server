@@ -5,7 +5,7 @@ using TiaMcpServer.Contracts.Hmi;
 
 namespace TiaMcpServer.OpennessWorker.Openness.Hmi;
 
-/// <summary>Reflection-only inventory of SiVArc API types. This class never invokes composition or setter methods.</summary>
+/// <summary>Read-only SiVArc API and live engineering-composition inspection. No create, setter, generate, or save methods are invoked.</summary>
 internal static class SiVarcApiDiagnostic
 {
     private const string AssemblyFileName = "Siemens.Engineering.Sivarc.dll";
