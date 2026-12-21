@@ -1003,7 +1003,7 @@ public static class HmiScreenWriter
         if (pluginProviderType is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"The installed SiVArc assembly '{sivarcAssembly!.GetName().Version}' does not expose PluginProvider. " +
-                $"Native {functionName} event configuration requires the Unified HMI plug-in event API introduced in TIA Portal V21.1. " +
+                $"The native {functionName} event API is not available through the loaded SiVArc assembly. " +
                 "No screen item was created.");
 
         var getService = itemType.GetMethods(BindingFlags.Instance | BindingFlags.Public)
@@ -1032,7 +1032,7 @@ public static class HmiScreenWriter
         if (pluginProviderType is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 $"SiVArc assembly '{sivarcAssembly?.FullName ?? "not loaded"}' was found, but it does not expose PluginProvider. " +
-                "Native button function-list configuration requires a TIA Portal release whose installed SiVArc Openness API supports Unified HMI plug-in events (V21.1 or later).");
+                "The loaded SiVArc Openness API does not expose the service required for native button function-list configuration.");
 
         var getService = item.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
             .FirstOrDefault(method => method.Name == "GetService" && method.IsGenericMethodDefinition
@@ -1150,7 +1150,7 @@ public static class HmiScreenWriter
 
         throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
             "The Siemens.Engineering.Sivarc.dll assembly was not found beside the loaded TIA Portal Openness assemblies. " +
-            $"Searched: {string.Join("; ", directories)}. Install/enable the SiVArc Openness component for a supported TIA Portal release (Unified HMI plug-in event APIs require V21.1 or later).");
+            $"Searched: {string.Join("; ", directories)}. Install or enable the SiVArc Openness component, then restart the MCP worker.");
     }
 
     private static string QuoteFunctionString(string value)
