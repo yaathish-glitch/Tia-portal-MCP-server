@@ -16,7 +16,7 @@ public sealed class HmiCreateTextTool
 {
     [McpServerTool(Name = "hmi_create_text", ReadOnly = false, Destructive = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(HmiGuardedWriteResponse))]
-    [Description("Create one native static Text object (HmiText in Siemens.Engineering.HmiUnified.UI.Shapes) on an existing WinCC Unified screen. This is NOT a TextBox, IO field, or Button. Required: screenName, itemName, text, left, top, width, height. Optional font settings map to General > Font > Name, Size, Italic, Strikethrough, Underline, Weight, and Appearance > Foreground - color. Omitted style values retain TIA Portal defaults. Uses the existing guarded HMI write pipeline and saves the engineering project using the same behavior as create_screen_item.")]
+    [Description("Create one native static Text object (HmiText in Siemens.Engineering.HmiUnified.UI.Shapes) on an existing WinCC Unified screen. This is NOT a TextBox, IO field, or Button. Required: screenName, itemName, text, left, top, width, height. Optional fontName/fontSize configure General > Font; foregroundColor configures Appearance > Foreground - color. No other font subproperties are exposed. Uses the existing guarded HMI write pipeline and saves the engineering project using the same behavior as create_screen_item.")]
     public static Task<CallToolResult> CreateText(
         OpennessWorkerClient workerClient,
         WriteExecution execution,
@@ -30,10 +30,6 @@ public sealed class HmiCreateTextTool
         [Description("Optional HMI software name when the project contains multiple HMIs.")] string? hmiName = null,
         [Description("General > Font > Name, for example Siemens Sans or Arial.")] string? fontName = null,
         [Description("General > Font > Size in points.")] int? fontSize = null,
-        [Description("General > Font > Italic.")] bool? italic = null,
-        [Description("General > Font > Strikethrough.")] string? strikethrough = null,
-        [Description("General > Font > Underline.")] bool? underline = null,
-        [Description("General > Font > Weight, for example Normal or Bold.")] string? fontWeight = null,
         [Description("Appearance > Foreground - color, as HTML color such as #FF0000.")] string? foregroundColor = null,
         CancellationToken cancellationToken = default)
     {
@@ -52,10 +48,6 @@ public sealed class HmiCreateTextTool
             Height = height,
             FontName = fontName,
             FontSize = fontSize,
-            Italic = italic,
-            Strikethrough = strikethrough,
-            Underline = underline,
-            FontWeight = fontWeight,
             ForegroundColor = foregroundColor
         };
 
