@@ -249,7 +249,9 @@ public class HmiWriteCatalogTests
             object value = property.PropertyType == typeof(string) ? "Extra"
                 : property.PropertyType == typeof(List<HmiText>) ? new List<HmiText> { new("en-US", "text") }
                 : property.PropertyType == typeof(JsonElement?) ? JsonSerializer.SerializeToElement(50)
-                : 1;
+                : property.PropertyType.IsValueType ? Activator.CreateInstance(property.PropertyType)!
+                : Activator.CreateInstance(property.PropertyType) ?? throw new InvalidOperationException(
+                    $"Cannot create a test value for {property.PropertyType.FullName}.");
             property.SetValue(op, value);
             Assert.False(HmiWriteCatalog.ValidateWrite([op]).IsValid, operation + "." + property.Name);
         }
