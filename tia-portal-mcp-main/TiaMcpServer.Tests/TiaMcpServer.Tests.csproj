@@ -223,6 +223,7 @@
     <Compile Include="..\TiaMcpServer\Hmi\HmiPayloadContract.cs" Link="Host\Hmi\HmiPayloadContract.cs" />
     <Compile Include="..\TiaMcpServer\Hmi\HmiWriteDomain.cs" Link="Host\Hmi\HmiWriteDomain.cs" />
     <Compile Include="..\TiaMcpServer\Hmi\HmiWriteTools.cs" Link="Host\Hmi\HmiWriteTools.cs" />
+    <Compile Include="..\TiaMcpServer\Hmi\HmiCreateTextTool.cs" Link="Host\Hmi\HmiCreateTextTool.cs" />
     <Compile Include="..\TiaMcpServer\Hmi\HmiWritePayloadContract.cs" Link="Host\Hmi\HmiWritePayloadContract.cs" />
     <Compile Include="..\TiaMcpServer\Hmi\HmiWritePayloadBudget.cs" Link="Host\Hmi\HmiWritePayloadBudget.cs" />
     <Compile Include="..\TiaMcpServer\Hmi\HmiReadTools.cs" Link="Host\Hmi\HmiReadTools.cs" />
