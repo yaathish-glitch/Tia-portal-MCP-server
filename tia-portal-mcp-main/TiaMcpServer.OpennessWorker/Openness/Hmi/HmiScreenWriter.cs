@@ -281,20 +281,13 @@ public static class HmiScreenWriter
                 // every active project language so the object visibly shows the supplied text.
                 foreach (var language in languages)
                     HmiTextMapper.RequireProjectLanguage(project, language);
-                // Native HmiText.Text must receive the caller's plain string.
-                // Do not wrap this value in rich-text XML markup.
+                // Unified multilingual text requires the native rich-text XML representation.
+                // Route creation through the same serializer used by button-label updates so
+                // every text-writing path accepts plain MCP strings consistently.
                 Set(outcome, "Text", () =>
-                {
-                    foreach (var language in languages)
-                    {
-                        var textItem = text.Items.FirstOrDefault(i =>
-                            string.Equals(i.Language.Culture.Name, language, StringComparison.OrdinalIgnoreCase))
-                            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
-                                $"Text culture '{language}' was not found.");
-                        HmiWriteExecutionScope.MarkPossible();
-                        textItem.Text = write.Text!;
-                    }
-                });
+                    HmiTextMapper.Write(text, languages
+                        .Select(language => new HmiText(language, write.Text!))
+                        .ToArray()));
             }
 
             if (write.ItemType == "text" &&
