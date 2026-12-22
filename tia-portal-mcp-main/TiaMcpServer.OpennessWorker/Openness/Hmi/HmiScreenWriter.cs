@@ -783,7 +783,7 @@ public static class HmiScreenWriter
                 "TIA Portal did not expose HmiText.Font as an HmiFontPart. No font values were changed.");
 
         if (write.FontName is not null)
-            SetNativeTextFontValue(font, "Name", write.FontName);
+            SetNativeTextFontValue(font, "FontName", write.FontName);
         if (write.FontSize is not null)
         {
             if (write.FontSize <= 0)
@@ -809,7 +809,11 @@ public static class HmiScreenWriter
         if (write.Underline is not null)
             SetNativeTextFontValue(font, "Underline", write.Underline.Value);
         if (write.FontWeight is not null)
-            SetNativeTextFontValue(font, "Weight", write.FontWeight);
+            var bold = write.FontWeight.Equals("Bold", StringComparison.OrdinalIgnoreCase);
+            if (!bold && !write.FontWeight.Equals("Normal", StringComparison.OrdinalIgnoreCase))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "fontWeight must be 'Normal' or 'Bold'.");
+            SetNativeTextFontValue(font, "Bold", bold);
 
         if (write.ForegroundColor is not null)
         {
