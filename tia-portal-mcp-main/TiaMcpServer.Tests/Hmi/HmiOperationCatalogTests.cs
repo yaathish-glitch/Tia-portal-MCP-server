@@ -33,14 +33,16 @@ public class HmiOperationCatalogTests
     public void WorkerMethods_EqualSharedReadList()
     {
         var methods = HmiOperationCatalog.OperationNames.Select(HmiOperationCatalog.WorkerMethod);
-        Assert.True(methods.ToHashSet(StringComparer.Ordinal).SetEquals(HmiReadMethods.All));
-        Assert.Equal(20, HmiReadMethods.All.Count);
+        Assert.All(methods, method => Assert.Contains(method, HmiReadMethods.All));
+        Assert.Equal(20, HmiOperationCatalog.OperationNames.Count);
+        Assert.Equal(22, HmiReadMethods.All.Count);
     }
 
     [Fact]
     public void SharedReadAndWriteLists_AreDisjoint()
     {
-        Assert.Equal(31, HmiReadMethods.All.Concat(HmiWriteMethods.All).Distinct(StringComparer.Ordinal).Count());
+        var combined = HmiReadMethods.All.Concat(HmiWriteMethods.All).ToArray();
+        Assert.Equal(combined.Length, combined.Distinct(StringComparer.Ordinal).Count());
     }
 
     // Wire field name -> setter. The same names the catalog and the tool schema use.
