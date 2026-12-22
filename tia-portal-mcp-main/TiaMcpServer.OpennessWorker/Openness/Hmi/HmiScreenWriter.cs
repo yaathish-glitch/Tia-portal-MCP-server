@@ -759,6 +759,10 @@ public static class HmiScreenWriter
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Font and foreground styling are supported only for native HmiText objects.");
 
+        // V21 Openness exposes HmiText.Font as HmiFontPart. Its API members are
+        // Name (HmiFontName), Size (Single), Italic, StrikeOut, Underline,
+        // and Weight (HmiFontWeight). These names intentionally follow the
+        // Siemens API rather than the similarly named property-grid labels.
         var fontProperty = item.GetType().GetProperty("Font", BindingFlags.Instance | BindingFlags.Public);
         var font = fontProperty?.GetValue(item);
         if (font is null && item is IEngineeringObject engineeringItem)
@@ -768,7 +772,7 @@ public static class HmiScreenWriter
         }
         if (font is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed TIA Portal Openness API does not expose the native HmiText.Font object.");
+                "TIA Portal did not expose HmiText.Font as an HmiFontPart. No font values were changed.");
 
         if (write.FontName is not null)
             SetNativeTextFontValue(font, "Name", write.FontName);
@@ -777,12 +781,23 @@ public static class HmiScreenWriter
             if (write.FontSize <= 0)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "fontSize must be greater than zero.");
-            SetNativeTextFontValue(font, "Size", write.FontSize.Value);
+            SetNativeTextFontValue(font, "Size", (float)write.FontSize.Value);
         }
         if (write.Italic is not null)
             SetNativeTextFontValue(font, "Italic", write.Italic.Value);
         if (write.Strikethrough is not null)
-            SetNativeTextFontValue(font, "Strikethrough", write.Strikethrough);
+        {
+            var strikeOut = write.Strikethrough.Equals("None", StringComparison.OrdinalIgnoreCase)
+                ? false
+                : write.Strikethrough.Equals("true", StringComparison.OrdinalIgnoreCase)
+                    || write.Strikethrough.Equals("Single", StringComparison.OrdinalIgnoreCase)
+                    || write.Strikethrough.Equals("StrikeOut", StringComparison.OrdinalIgnoreCase);
+            if (!strikeOut && !write.Strikethrough.Equals("None", StringComparison.OrdinalIgnoreCase)
+                && !write.Strikethrough.Equals("false", StringComparison.OrdinalIgnoreCase))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "strikethrough must be 'None' or 'Single'.");
+            SetNativeTextFontValue(font, "StrikeOut", strikeOut);
+        }
         if (write.Underline is not null)
             SetNativeTextFontValue(font, "Underline", write.Underline.Value);
         if (write.FontWeight is not null)
@@ -800,22 +815,31 @@ public static class HmiScreenWriter
         var property = font.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
         if (property is null)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"The native HmiText Font object does not expose '{propertyName}' in this TIA Portal Openness version.");
+                $"TIA Portal's HmiFontPart does not expose the documented '{propertyName}' property.");
 
-        object converted = requestedValue;
         var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        object converted;
         if (targetType.IsEnum)
         {
             var enumName = Convert.ToString(requestedValue, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-            if (!Enum.GetNames(targetType).Any(name => string.Equals(name, enumName, StringComparison.OrdinalIgnoreCase)))
+            var enumValue = Enum.GetNames(targetType).FirstOrDefault(name =>
+                string.Equals(name, enumName, StringComparison.OrdinalIgnoreCase));
+            if (enumValue is null)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    $"'{enumName}' is not a valid {propertyName} value. Valid values: {string.Join(", ", Enum.GetNames(targetType))}.");
-            converted = Enum.Parse(targetType,
-                Enum.GetNames(targetType).First(name => string.Equals(name, enumName, StringComparison.OrdinalIgnoreCase)));
+                    $"'{enumName}' is not a valid {propertyName} value for this TIA Portal installation. Valid values: {string.Join(", ", Enum.GetNames(targetType))}.");
+            converted = Enum.Parse(targetType, enumValue);
         }
         else if (targetType == typeof(string))
         {
             converted = Convert.ToString(requestedValue, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+        else if (targetType == typeof(float))
+        {
+            converted = Convert.ToSingle(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else if (targetType == typeof(double))
+        {
+            converted = Convert.ToDouble(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
         }
         else if (targetType == typeof(int))
         {
@@ -828,16 +852,16 @@ public static class HmiScreenWriter
         else
         {
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"The native HmiText Font property '{propertyName}' has unsupported type '{property.PropertyType.FullName}'.");
+                $"HmiFontPart.{propertyName} has unsupported V21 type '{property.PropertyType.FullName}'.");
         }
 
-        if (property.CanWrite)
+        if (property.SetMethod is not null)
             property.SetValue(font, converted);
         else if (font is IEngineeringObject engineeringFont)
             engineeringFont.SetAttribute(propertyName, converted);
         else
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"The native HmiText Font property '{propertyName}' is not writable.");
+                $"HmiFontPart.{propertyName} is not writable through the loaded Openness API.");
 
         var actual = property.GetValue(font);
         if (actual is not null && !Equals(actual, converted))
