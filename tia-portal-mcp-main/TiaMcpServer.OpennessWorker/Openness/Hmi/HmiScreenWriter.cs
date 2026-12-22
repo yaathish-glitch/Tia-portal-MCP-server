@@ -285,6 +285,14 @@ public static class HmiScreenWriter
                     languages.Select(language => new HmiText(language, write.Text!)).ToArray()));
             }
 
+            if (write.ItemType == "text" &&
+                (write.FontName is not null || write.FontSize is not null || write.Italic is not null ||
+                 write.Strikethrough is not null || write.Underline is not null || write.FontWeight is not null ||
+                 write.ForegroundColor is not null))
+            {
+                Set(outcome, "Font / Appearance", () => ApplyNativeTextAppearance(item!, write));
+            }
+
             HmiWriteExecutionScope.ObserveResultingName(() => item!.Name);
             return outcome;
         }
@@ -728,6 +736,103 @@ public static class HmiScreenWriter
     }
 
     /// <summary>Writes a native Unified basic-shape color property and verifies the stored value.</summary>
+    /// <summary>
+    /// Applies only explicitly requested properties from the native HmiText property grid.
+    /// Font sub-properties are accessed through the native Font object; no TextBox fallback
+    /// or changes to other screen-item types are made.
+    /// </summary>
+    private static void ApplyNativeTextAppearance(HmiScreenItemBase item, HmiWriteRequestInfo write)
+    {
+        if (!IsItem(item, "HmiText"))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Font and foreground styling are supported only for native HmiText objects.");
+
+        var fontProperty = item.GetType().GetProperty("Font", BindingFlags.Instance | BindingFlags.Public);
+        var font = fontProperty?.GetValue(item);
+        if (font is null && item is IEngineeringObject engineeringItem)
+        {
+            try { font = engineeringItem.GetAttribute("Font"); }
+            catch (EngineeringException) { }
+        }
+        if (font is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed TIA Portal Openness API does not expose the native HmiText.Font object.");
+
+        if (write.FontName is not null)
+            SetNativeTextFontValue(font, "Name", write.FontName);
+        if (write.FontSize is not null)
+        {
+            if (write.FontSize <= 0)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "fontSize must be greater than zero.");
+            SetNativeTextFontValue(font, "Size", write.FontSize.Value);
+        }
+        if (write.Italic is not null)
+            SetNativeTextFontValue(font, "Italic", write.Italic.Value);
+        if (write.Strikethrough is not null)
+            SetNativeTextFontValue(font, "Strikethrough", write.Strikethrough);
+        if (write.Underline is not null)
+            SetNativeTextFontValue(font, "Underline", write.Underline.Value);
+        if (write.FontWeight is not null)
+            SetNativeTextFontValue(font, "Weight", write.FontWeight);
+
+        if (write.ForegroundColor is not null)
+        {
+            var color = ColorTranslator.FromHtml(write.ForegroundColor);
+            SetScreenItemColor(item, "ForeColor", color);
+        }
+    }
+
+    private static void SetNativeTextFontValue(object font, string propertyName, object requestedValue)
+    {
+        var property = font.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        if (property is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The native HmiText Font object does not expose '{propertyName}' in this TIA Portal Openness version.");
+
+        object converted = requestedValue;
+        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        if (targetType.IsEnum)
+        {
+            var enumName = Convert.ToString(requestedValue, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+            if (!Enum.GetNames(targetType).Any(name => string.Equals(name, enumName, StringComparison.OrdinalIgnoreCase)))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"'{enumName}' is not a valid {propertyName} value. Valid values: {string.Join(", ", Enum.GetNames(targetType))}.");
+            converted = Enum.Parse(targetType,
+                Enum.GetNames(targetType).First(name => string.Equals(name, enumName, StringComparison.OrdinalIgnoreCase)));
+        }
+        else if (targetType == typeof(string))
+        {
+            converted = Convert.ToString(requestedValue, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+        else if (targetType == typeof(int))
+        {
+            converted = Convert.ToInt32(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else if (targetType == typeof(bool))
+        {
+            converted = Convert.ToBoolean(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The native HmiText Font property '{propertyName}' has unsupported type '{property.PropertyType.FullName}'.");
+        }
+
+        if (property.CanWrite)
+            property.SetValue(font, converted);
+        else if (font is IEngineeringObject engineeringFont)
+            engineeringFont.SetAttribute(propertyName, converted);
+        else
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The native HmiText Font property '{propertyName}' is not writable.");
+
+        var actual = property.GetValue(font);
+        if (actual is not null && !Equals(actual, converted))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain HmiText.Font.{propertyName}. Requested '{converted}', read back '{actual}'.");
+    }
+
     private static void SetScreenItemColor(HmiScreenItemBase item, string propertyName, Color color)
     {
         var property = item.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
