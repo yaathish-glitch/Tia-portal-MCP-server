@@ -333,6 +333,14 @@ public static class HmiScreenWriter
         // execution contract can verify the exact screen item targeted by the mutation.
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
             () => item.Name, write.ItemName, containerName: write.ScreenName);
+        if (IsItem(item, "HmiText") &&
+            (write.FontName is not null || write.FontSize is not null || write.Italic is not null ||
+             write.Strikethrough is not null || write.Underline is not null || write.FontWeight is not null ||
+             write.ForegroundColor is not null))
+        {
+            Set(outcome, "Font / Appearance", () => ApplyNativeTextAppearance(item, write));
+        }
+
         // Shape color writes are separate from the I/O-field property pipeline.
         if (write.BackgroundColor is not null)
         {
