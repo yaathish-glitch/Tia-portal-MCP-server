@@ -52,7 +52,8 @@ public static class HmiScreenWriter
             {
                 var found = assemblies.Select(assembly => assembly.GetType(candidate, false))
                     .FirstOrDefault(type => type is not null);
-                if (found is not null)
+                if (found is not null
+                    && (itemType != "text" || typeof(HmiScreenItemBase).IsAssignableFrom(found)))
                     return found;
             }
 
