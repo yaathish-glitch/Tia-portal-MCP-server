@@ -630,22 +630,6 @@ public static class HmiScreenWriter
         return System.Text.Json.JsonSerializer.Deserialize(json.GetRawText(), actualType);
     }
 
-    private static HmiFontName ResolveHmiFontName(string requestedName)
-    {
-        if (Enum.TryParse<HmiFontName>(requestedName, true, out var parsed))
-            return parsed;
-
-        // Also accept the exact display names shown by the Unified font picker.
-        var normalized = requestedName.Trim();
-        var match = Enum.GetValues(typeof(HmiFontName)).Cast<HmiFontName>()
-            .FirstOrDefault(value => string.Equals(value.ToString(), normalized, StringComparison.OrdinalIgnoreCase));
-        if (match.ToString().Equals(normalized, StringComparison.OrdinalIgnoreCase))
-            return match;
-
-        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-            $"Font '{requestedName}' is not a recognized HmiFontName value in this TIA Portal installation. Use a supported HmiFontName enum name.");
-    }
-
     private static void SetFontPart(HmiScreenItemBase item, string memberName, System.Text.Json.JsonElement? json)
     {
         if (json is null || json.Value.ValueKind == System.Text.Json.JsonValueKind.Undefined)
@@ -786,10 +770,9 @@ public static class HmiScreenWriter
         // property conversion and read-back validation to native Text objects.
         if (write.FontName is not null)
         {
-            // HmiFontPart exposes the font-family selector as FontName in the
-            // Openness API (HmiFontName enum), not the property-grid caption "Name".
-            var fontName = ResolveHmiFontName(write.FontName);
-            SetFontPart(item, "FontName", System.Text.Json.JsonSerializer.SerializeToElement(fontName.ToString()));
+            // HmiFontPart exposes the font-family selector as FontName (HmiFontName enum).
+            // SetFontPart resolves the enum using the loaded V21 API type.
+            SetFontPart(item, "FontName", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
         }
         if (write.FontSize is not null)
         {
