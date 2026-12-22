@@ -281,8 +281,20 @@ public static class HmiScreenWriter
                 // every active project language so the object visibly shows the supplied text.
                 foreach (var language in languages)
                     HmiTextMapper.RequireProjectLanguage(project, language);
-                Set(outcome, "Text", () => HmiTextMapper.Write(text,
-                    languages.Select(language => new HmiText(language, write.Text!)).ToArray()));
+                // Native HmiText.Text must receive the caller's plain string.
+                // Do not wrap this value in rich-text XML markup.
+                Set(outcome, "Text", () =>
+                {
+                    foreach (var language in languages)
+                    {
+                        var textItem = text.Items.FirstOrDefault(i =>
+                            string.Equals(i.Language.Culture.Name, language, StringComparison.OrdinalIgnoreCase))
+                            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                                $"Text culture '{language}' was not found.");
+                        HmiWriteExecutionScope.MarkPossible();
+                        textItem.Text = write.Text!;
+                    }
+                });
             }
 
             if (write.ItemType == "text" &&
