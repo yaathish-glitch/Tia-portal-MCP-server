@@ -40,8 +40,9 @@ public static class HmiScreenWriter
         {
             "ioField" => new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiIOField" },
             "button" => new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Widgets.HmiButton" },
-            // Basic Text is resolved separately from the Text Box control.
-            "text" => new[] { fullName, "Siemens.Engineering.HmiUnified.UI.Base.HmiTextBox" },
+            // Native static Text is HmiText in UI.Shapes. Never substitute HmiTextBox:
+            // it is a different Unified widget with different behavior and properties.
+            "text" => new[] { fullName },
             _ => new[] { fullName }
         };
 
@@ -70,22 +71,6 @@ public static class HmiScreenWriter
                         && typeof(HmiScreenItemBase).IsAssignableFrom(type));
                 if (buttonType is not null)
                     return buttonType;
-            }
-
-            if (itemType == "text")
-            {
-                var textTypes = assemblies
-                    .Where(assembly => assembly.GetName().Name?.StartsWith(
-                        "Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
-                    .SelectMany(GetLoadableTypes)
-                    .Where(type => typeof(HmiScreenItemBase).IsAssignableFrom(type))
-                    .ToArray();
-                var basicText = textTypes.FirstOrDefault(type => type.Name == "HmiText");
-                if (basicText is not null)
-                    return basicText;
-                var textBox = textTypes.FirstOrDefault(type => type.Name == "HmiTextBox");
-                if (textBox is not null)
-                    return textBox;
             }
 
             return null;
