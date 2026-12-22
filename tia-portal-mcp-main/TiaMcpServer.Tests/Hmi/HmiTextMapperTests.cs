@@ -69,7 +69,7 @@ public class HmiTextMapperTests
     }
 
     [Fact]
-    public void WriteDoesNotDoubleWrapExistingMarkup()
+    public void WriteWrapsPlainTextForSingleCulture()
     {
         var text = Sample();
 
