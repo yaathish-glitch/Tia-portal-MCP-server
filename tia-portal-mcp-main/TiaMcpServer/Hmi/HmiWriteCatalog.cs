@@ -29,7 +29,7 @@ public static class HmiWriteCatalog
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
         ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor borderColor fontName fontSize italic strikethrough underline fontWeight foregroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
-        ["update_screen_item"] = Op("screenName itemName", "text backgroundColor borderColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["update_screen_item"] = Op("screenName itemName", "text backgroundColor borderColor fontName fontSize italic strikethrough underline fontWeight foregroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
     };
 
     private static readonly (string Name, Func<HmiWriteOperationRequest, object?> Get)[] Fields =
