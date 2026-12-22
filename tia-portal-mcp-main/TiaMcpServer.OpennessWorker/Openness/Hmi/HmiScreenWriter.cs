@@ -638,7 +638,7 @@ public static class HmiScreenWriter
             throw new WorkerOperationException(WorkerFailureCategories.ValidationError, "A font subproperty requires a value.");
         var font = item.GetType().GetProperty("Font", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The I/O field does not expose the HmiFontPart Font property.");
+                "The screen item does not expose the HmiFontPart Font property.");
         var property = font.GetType().GetProperty(memberName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
         if (property?.CanWrite != true)
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -767,119 +767,65 @@ public static class HmiScreenWriter
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Font and foreground styling are supported only for native HmiText objects.");
 
-        // Siemens TIA Portal V21 Openness uses HmiFontPart.Name (HmiFontName),
-        // Size (Single), Italic, StrikeOut, Underline, and Weight (HmiFontWeight).
-        // The property-grid labels "Name" and "Weight" map directly to these API members.
-        var fontProperty = item.GetType().GetProperty("Font", BindingFlags.Instance | BindingFlags.Public);
-        var font = fontProperty?.GetValue(item);
-        if (font is null && item is IEngineeringObject engineeringItem)
-        {
-            try { font = engineeringItem.GetAttribute("Font"); }
-            catch (EngineeringException) { }
-        }
-        if (font is null)
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "TIA Portal did not expose HmiText.Font as an HmiFontPart. No font values were changed.");
-
+        // Reuse the same HmiFontPart property writer already used by ioFieldProperties.
+        // This keeps the I/O-field pipeline untouched while applying identical typed
+        // property conversion and read-back validation to native Text objects.
         if (write.FontName is not null)
-            SetNativeTextFontValue(font, "Name", write.FontName);
+            SetFontPart(item, "Name", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
         if (write.FontSize is not null)
         {
             if (write.FontSize <= 0)
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "fontSize must be greater than zero.");
-            SetNativeTextFontValue(font, "Size", (float)write.FontSize.Value);
+            SetFontPart(item, "Size", System.Text.Json.JsonSerializer.SerializeToElement(write.FontSize.Value));
         }
         if (write.Italic is not null)
-            SetNativeTextFontValue(font, "Italic", write.Italic.Value);
+            SetFontPart(item, "Italic", System.Text.Json.JsonSerializer.SerializeToElement(write.Italic.Value));
         if (write.Strikethrough is not null)
         {
-            var strikeOut = write.Strikethrough.Equals("None", StringComparison.OrdinalIgnoreCase)
-                ? false
-                : write.Strikethrough.Equals("true", StringComparison.OrdinalIgnoreCase)
-                    || write.Strikethrough.Equals("Single", StringComparison.OrdinalIgnoreCase)
-                    || write.Strikethrough.Equals("StrikeOut", StringComparison.OrdinalIgnoreCase);
-            if (!strikeOut && !write.Strikethrough.Equals("None", StringComparison.OrdinalIgnoreCase)
-                && !write.Strikethrough.Equals("false", StringComparison.OrdinalIgnoreCase))
+            var strikeOut = write.Strikethrough.Equals("None", StringComparison.OrdinalIgnoreCase) ? "None" :
+                write.Strikethrough.Equals("Single", StringComparison.OrdinalIgnoreCase) ? "Single" :
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "strikethrough must be 'None' or 'Single'.");
-            SetNativeTextFontValue(font, "StrikeOut", strikeOut);
+            SetFontPart(item, "StrikeOut", System.Text.Json.JsonSerializer.SerializeToElement(strikeOut));
         }
         if (write.Underline is not null)
-            SetNativeTextFontValue(font, "Underline", write.Underline.Value);
+            SetFontPart(item, "Underline", System.Text.Json.JsonSerializer.SerializeToElement(write.Underline.Value));
         if (write.FontWeight is not null)
         {
-            var bold = write.FontWeight.Equals("Bold", StringComparison.OrdinalIgnoreCase);
-            if (!bold && !write.FontWeight.Equals("Normal", StringComparison.OrdinalIgnoreCase))
+            if (!write.FontWeight.Equals("Normal", StringComparison.OrdinalIgnoreCase) &&
+                !write.FontWeight.Equals("Bold", StringComparison.OrdinalIgnoreCase))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "fontWeight must be 'Normal' or 'Bold'.");
-            SetNativeTextFontValue(font, "Weight", bold ? "Bold" : "Normal");
+            SetFontPart(item, "Weight", System.Text.Json.JsonSerializer.SerializeToElement(write.FontWeight));
         }
 
         if (write.ForegroundColor is not null)
         {
             var color = ColorTranslator.FromHtml(write.ForegroundColor);
-            SetScreenItemColor(item, "ForeColor", color);
-        }
-    }
+            // I/O fields expose ForegroundColor in the Openness API. Prefer that exact
+            // member for HmiText too; retain ForeColor as a compatibility fallback only
+            // when the loaded Unified wrapper actually exposes it.
+            var property = item.GetType().GetProperty("ForegroundColor",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)
+                ?? item.GetType().GetProperty("ForeColor",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+            if (property?.CanWrite == true && property.PropertyType == typeof(Color))
+            {
+                property.SetValue(item, color);
+                var readBack = property.GetValue(item);
+                if (readBack is Color stored && stored.ToArgb() == color.ToArgb())
+                    return;
+            }
 
-    private static void SetNativeTextFontValue(object font, string propertyName, object requestedValue)
-    {
-        var property = font.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
-        if (property is null)
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"TIA Portal's HmiFontPart does not expose the documented '{propertyName}' property.");
-
-        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-        object converted;
-        if (targetType.IsEnum)
-        {
-            var enumName = Convert.ToString(requestedValue, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-            var enumValue = Enum.GetNames(targetType).FirstOrDefault(name =>
-                string.Equals(name, enumName, StringComparison.OrdinalIgnoreCase));
-            if (enumValue is null)
-                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    $"'{enumName}' is not a valid {propertyName} value for this TIA Portal installation. Valid values: {string.Join(", ", Enum.GetNames(targetType))}.");
-            converted = Enum.Parse(targetType, enumValue);
+            var engineering = (IEngineeringObject)item;
+            var attributeName = property?.Name ?? "ForegroundColor";
+            engineering.SetAttribute(attributeName, color);
+            var actual = engineering.GetAttribute(attributeName);
+            if (actual is not Color actualColor || actualColor.ToArgb() != color.ToArgb())
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"TIA Portal did not retain HmiText.{attributeName} = {ColorTranslator.ToHtml(color)}.");
         }
-        else if (targetType == typeof(string))
-        {
-            converted = Convert.ToString(requestedValue, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
-        }
-        else if (targetType == typeof(float))
-        {
-            converted = Convert.ToSingle(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
-        }
-        else if (targetType == typeof(double))
-        {
-            converted = Convert.ToDouble(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
-        }
-        else if (targetType == typeof(int))
-        {
-            converted = Convert.ToInt32(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
-        }
-        else if (targetType == typeof(bool))
-        {
-            converted = Convert.ToBoolean(requestedValue, System.Globalization.CultureInfo.InvariantCulture);
-        }
-        else
-        {
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"HmiFontPart.{propertyName} has unsupported V21 type '{property.PropertyType.FullName}'.");
-        }
-
-        if (property.SetMethod is not null)
-            property.SetValue(font, converted);
-        else if (font is IEngineeringObject engineeringFont)
-            engineeringFont.SetAttribute(propertyName, converted);
-        else
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"HmiFontPart.{propertyName} is not writable through the loaded Openness API.");
-
-        var actual = property.GetValue(font);
-        if (actual is not null && !Equals(actual, converted))
-            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                $"TIA Portal did not retain HmiText.Font.{propertyName}. Requested '{converted}', read back '{actual}'.");
     }
 
     private static void SetScreenItemColor(HmiScreenItemBase item, string propertyName, Color color)
