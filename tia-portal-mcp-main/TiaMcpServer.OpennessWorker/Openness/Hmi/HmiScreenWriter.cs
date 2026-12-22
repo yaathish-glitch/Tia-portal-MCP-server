@@ -630,6 +630,22 @@ public static class HmiScreenWriter
         return System.Text.Json.JsonSerializer.Deserialize(json.GetRawText(), actualType);
     }
 
+    private static HmiFontName ResolveHmiFontName(string requestedName)
+    {
+        if (Enum.TryParse<HmiFontName>(requestedName, true, out var parsed))
+            return parsed;
+
+        // Also accept the exact display names shown by the Unified font picker.
+        var normalized = requestedName.Trim();
+        var match = Enum.GetValues(typeof(HmiFontName)).Cast<HmiFontName>()
+            .FirstOrDefault(value => string.Equals(value.ToString(), normalized, StringComparison.OrdinalIgnoreCase));
+        if (match.ToString().Equals(normalized, StringComparison.OrdinalIgnoreCase))
+            return match;
+
+        throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+            $"Font '{requestedName}' is not a recognized HmiFontName value in this TIA Portal installation. Use a supported HmiFontName enum name.");
+    }
+
     private static void SetFontPart(HmiScreenItemBase item, string memberName, System.Text.Json.JsonElement? json)
     {
         if (json is null || json.Value.ValueKind == System.Text.Json.JsonValueKind.Undefined)
@@ -769,7 +785,12 @@ public static class HmiScreenWriter
         // This keeps the I/O-field pipeline untouched while applying identical typed
         // property conversion and read-back validation to native Text objects.
         if (write.FontName is not null)
-            SetFontPart(item, "Name", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
+        {
+            // HmiFontPart exposes the font-family selector as FontName in the
+            // Openness API (HmiFontName enum), not the property-grid caption "Name".
+            var fontName = ResolveHmiFontName(write.FontName);
+            SetFontPart(item, "FontName", System.Text.Json.JsonSerializer.SerializeToElement(fontName.ToString()));
+        }
         if (write.FontSize is not null)
         {
             if (write.FontSize <= 0)
@@ -780,28 +801,28 @@ public static class HmiScreenWriter
         if (write.ForegroundColor is not null)
         {
             var color = ColorTranslator.FromHtml(write.ForegroundColor);
-            // I/O fields expose ForegroundColor in the Openness API. Prefer that exact
-            // member for HmiText too; retain ForeColor as a compatibility fallback only
-            // when the loaded Unified wrapper actually exposes it.
-            var property = item.GetType().GetProperty("ForegroundColor",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)
-                ?? item.GetType().GetProperty("ForeColor",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
-            if (property?.CanWrite == true && property.PropertyType == typeof(Color))
-            {
-                property.SetValue(item, color);
-                var readBack = property.GetValue(item);
-                if (readBack is Color stored && stored.ToArgb() == color.ToArgb())
-                    return;
-            }
 
-            var engineering = (IEngineeringObject)item;
-            var attributeName = property?.Name ?? "ForegroundColor";
-            engineering.SetAttribute(attributeName, color);
-            var actual = engineering.GetAttribute(attributeName);
-            if (actual is not Color actualColor || actualColor.ToArgb() != color.ToArgb())
-                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                    $"TIA Portal did not retain HmiText.{attributeName} = {ColorTranslator.ToHtml(color)}.");
+            // Native Unified Text uses ForeColor (the property-grid caption is
+            // "Foreground - color"). Do not use the I/O-field ForegroundColor alias.
+            var property = item.GetType().GetProperty("ForeColor",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
+            if (property?.PropertyType != typeof(Color))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "Native HmiText does not expose the documented ForeColor property.");
+
+            if (property.CanWrite)
+                property.SetValue(item, color);
+            else
+                ((IEngineeringObject)item).SetAttribute("ForeColor", color);
+
+            var actual = property.GetValue(item) as Color?;
+            if (actual is null || actual.Value.ToArgb() != color.ToArgb())
+            {
+                var engineeringValue = ((IEngineeringObject)item).GetAttribute("ForeColor");
+                if (engineeringValue is not Color stored || stored.ToArgb() != color.ToArgb())
+                    throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                        $"TIA Portal did not retain HmiText.ForeColor = {ColorTranslator.ToHtml(color)}.");
+            }
         }
     }
 
