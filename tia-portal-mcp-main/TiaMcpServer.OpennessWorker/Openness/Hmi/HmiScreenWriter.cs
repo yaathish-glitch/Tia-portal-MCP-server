@@ -767,10 +767,9 @@ public static class HmiScreenWriter
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Font and foreground styling are supported only for native HmiText objects.");
 
-        // V21 Openness exposes HmiText.Font as HmiFontPart. Its API members are
-        // Name (HmiFontName), Size (Single), Italic, StrikeOut, Underline,
-        // and Weight (HmiFontWeight). These names intentionally follow the
-        // Siemens API rather than the similarly named property-grid labels.
+        // Siemens TIA Portal V21 Openness uses HmiFontPart.Name (HmiFontName),
+        // Size (Single), Italic, StrikeOut, Underline, and Weight (HmiFontWeight).
+        // The property-grid labels "Name" and "Weight" map directly to these API members.
         var fontProperty = item.GetType().GetProperty("Font", BindingFlags.Instance | BindingFlags.Public);
         var font = fontProperty?.GetValue(item);
         if (font is null && item is IEngineeringObject engineeringItem)
@@ -783,7 +782,7 @@ public static class HmiScreenWriter
                 "TIA Portal did not expose HmiText.Font as an HmiFontPart. No font values were changed.");
 
         if (write.FontName is not null)
-            SetNativeTextFontValue(font, "FontName", write.FontName);
+            SetNativeTextFontValue(font, "Name", write.FontName);
         if (write.FontSize is not null)
         {
             if (write.FontSize <= 0)
@@ -814,7 +813,7 @@ public static class HmiScreenWriter
             if (!bold && !write.FontWeight.Equals("Normal", StringComparison.OrdinalIgnoreCase))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "fontWeight must be 'Normal' or 'Bold'.");
-            SetNativeTextFontValue(font, "Bold", bold);
+            SetNativeTextFontValue(font, "Weight", bold ? "Bold" : "Normal");
         }
 
         if (write.ForegroundColor is not null)
