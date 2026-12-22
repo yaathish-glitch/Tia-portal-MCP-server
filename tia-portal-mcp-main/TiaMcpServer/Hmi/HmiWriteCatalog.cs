@@ -28,7 +28,7 @@ public static class HmiWriteCatalog
         ["update_alarm"] = Op("alarmKind alarmName", "newName triggerTag condition conditionValue alarmClass priority eventText infoText bitNumber triggerMode"),
         ["delete_alarm"] = Op("alarmKind alarmName"),
         ["create_screen"] = Op("screenName"),
-        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor borderColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
+        ["create_screen_item"] = Op("screenName itemName itemType left top width height", "text backgroundColor borderColor fontName fontSize italic strikethrough underline fontWeight foregroundColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
         ["update_screen_item"] = Op("screenName itemName", "text backgroundColor borderColor buttonBackgroundDynamization tagName tagProperty buttonAction buttonEvents ioFieldProperties"),
     };
 
@@ -46,6 +46,13 @@ public static class HmiWriteCatalog
         ("text", r => r.Text),
         ("backgroundColor", r => r.BackgroundColor),
         ("borderColor", r => r.BorderColor),
+        ("fontName", r => r.FontName),
+        ("fontSize", r => r.FontSize),
+        ("italic", r => r.Italic),
+        ("strikethrough", r => r.Strikethrough),
+        ("underline", r => r.Underline),
+        ("fontWeight", r => r.FontWeight),
+        ("foregroundColor", r => r.ForegroundColor),
         ("buttonBackgroundDynamization", r => r.ButtonBackgroundDynamization),
         ("tagProperty", r => r.TagProperty),
         ("tagName", r => r.TagName),
@@ -114,6 +121,14 @@ public static class HmiWriteCatalog
                 if (r.BorderColor is not null && r.ItemType is not ("rectangle" or "ellipse" or "circle" or "text")) Error("'borderColor' is supported for rectangles, ellipses/circles, and text boxes.");
                 if (r.BackgroundColor is not null && !IsHtmlColor(r.BackgroundColor)) Error("'backgroundColor' must be a named HTML color or a hex color such as #RRGGBB.");
                 if (r.BorderColor is not null && !IsHtmlColor(r.BorderColor)) Error("'borderColor' must be a named HTML color or a hex color such as #RRGGBB.");
+                var hasTextStyle = r.FontName is not null || r.FontSize is not null || r.Italic is not null ||
+                    r.Strikethrough is not null || r.Underline is not null || r.FontWeight is not null ||
+                    r.ForegroundColor is not null;
+                if (hasTextStyle && r.ItemType != "text")
+                    Error("Font and foreground properties are supported only for native text items.");
+                if (r.FontSize is <= 0) Error("'fontSize' must be greater than zero.");
+                if (r.ForegroundColor is not null && !IsHtmlColor(r.ForegroundColor))
+                    Error("'foregroundColor' must be a named HTML color or a hex color such as #RRGGBB.");
                 if (r.ButtonBackgroundDynamization is not null && r.ItemType != "button") Error("'buttonBackgroundDynamization' is supported only for button items.");
                 if (r.TagProperty is not null && r.ItemType is not ("button" or "ioField")) Error("'tagProperty' is currently supported only for button and ioField items.");
                 if (r.TagName is not null && r.ItemType is not ("button" or "ioField")) Error("'tagName' is currently supported only for button and ioField items.");
