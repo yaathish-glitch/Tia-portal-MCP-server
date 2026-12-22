@@ -52,6 +52,37 @@ public class HmiTextMapperTests
     }
 
     [Fact]
+    public void WriteWrapsPlainTextAndEscapesXmlCharactersForEveryCulture()
+    {
+        var text = Sample();
+
+        HmiTextMapper.Write(text, new[]
+        {
+            new HmiText("en-US", "Start & Stop < Test"),
+            new HmiText("pl-PL", "Reset")
+        });
+
+        Assert.Equal("<body><p>Start &amp; Stop &lt; Test</p></body>",
+            text.Items.Single(item => item.Language.Culture.Name == "en-US").Text);
+        Assert.Equal("<body><p>Reset</p></body>",
+            text.Items.Single(item => item.Language.Culture.Name == "pl-PL").Text);
+    }
+
+    [Fact]
+    public void WriteDoesNotDoubleWrapExistingMarkup()
+    {
+        var text = Sample();
+
+        HmiTextMapper.Write(text, new[]
+        {
+            new HmiText("en-US", "Start")
+        });
+
+        Assert.Equal("<body><p>Start</p></body>",
+            text.Items.Single(item => item.Language.Culture.Name == "en-US").Text);
+    }
+
+    [Fact]
     public void ProjectCulturesAreSorted()
     {
         var project = ProjectWith().WithLanguages("en-US", "en-US", "pl-PL", "en-US");
