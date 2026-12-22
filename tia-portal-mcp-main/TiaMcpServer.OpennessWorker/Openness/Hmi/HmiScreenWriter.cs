@@ -334,9 +334,7 @@ public static class HmiScreenWriter
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
             () => item.Name, write.ItemName, containerName: write.ScreenName);
         if (IsItem(item, "HmiText") &&
-            (write.FontName is not null || write.FontSize is not null || write.Italic is not null ||
-             write.Strikethrough is not null || write.Underline is not null || write.FontWeight is not null ||
-             write.ForegroundColor is not null))
+            (write.FontName is not null || write.FontSize is not null || write.ForegroundColor is not null))
         {
             Set(outcome, "Font / Appearance", () => ApplyNativeTextAppearance(item, write));
         }
@@ -779,27 +777,6 @@ public static class HmiScreenWriter
                     "fontSize must be greater than zero.");
             SetFontPart(item, "Size", System.Text.Json.JsonSerializer.SerializeToElement(write.FontSize.Value));
         }
-        if (write.Italic is not null)
-            SetFontPart(item, "Italic", System.Text.Json.JsonSerializer.SerializeToElement(write.Italic.Value));
-        if (write.Strikethrough is not null)
-        {
-            var strikeOut = write.Strikethrough.Equals("None", StringComparison.OrdinalIgnoreCase) ? "None" :
-                write.Strikethrough.Equals("Single", StringComparison.OrdinalIgnoreCase) ? "Single" :
-                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    "strikethrough must be 'None' or 'Single'.");
-            SetFontPart(item, "StrikeOut", System.Text.Json.JsonSerializer.SerializeToElement(strikeOut));
-        }
-        if (write.Underline is not null)
-            SetFontPart(item, "Underline", System.Text.Json.JsonSerializer.SerializeToElement(write.Underline.Value));
-        if (write.FontWeight is not null)
-        {
-            if (!write.FontWeight.Equals("Normal", StringComparison.OrdinalIgnoreCase) &&
-                !write.FontWeight.Equals("Bold", StringComparison.OrdinalIgnoreCase))
-                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
-                    "fontWeight must be 'Normal' or 'Bold'.");
-            SetFontPart(item, "Weight", System.Text.Json.JsonSerializer.SerializeToElement(write.FontWeight));
-        }
-
         if (write.ForegroundColor is not null)
         {
             var color = ColorTranslator.FromHtml(write.ForegroundColor);
