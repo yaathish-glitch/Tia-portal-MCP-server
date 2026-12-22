@@ -772,7 +772,7 @@ public static class HmiScreenWriter
         {
             // HmiFontPart exposes the font-family selector as FontName (HmiFontName enum).
             // SetFontPart resolves the enum using the loaded V21 API type.
-            SetFontPart(item, "FontName", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
+            SetFontPart(item, "Name", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
         }
         if (write.FontSize is not null)
         {
