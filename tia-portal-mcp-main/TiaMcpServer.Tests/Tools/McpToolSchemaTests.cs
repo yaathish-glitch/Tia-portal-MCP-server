@@ -154,12 +154,12 @@ public class McpToolSchemaTests
     /// ProjectWriteTools lives in - which, for TiaMcpServer.Tests, is the test assembly
     /// itself, since the host's tool source files are compiled directly into it (see
     /// TiaMcpServer.Tests.csproj's Compile Include entries). Counts every method on those types
-    /// carrying [McpServerTool] and asserts the exact approved surface: 21 tools total, and the
+    /// carrying [McpServerTool] and asserts the exact approved surface: 25 tools total, and the
     /// internal lifecycle probe (probe_project_status_for_lifecycle, never [McpServerTool]-decorated)
     /// absent.
     /// </summary>
     [Fact]
-    public void McpToolSurface_ExposesExactlyTwentyOneApprovedTools()
+    public void McpToolSurface_ExposesExactlyTwentyFiveApprovedTools()
     {
         var toolTypes = typeof(ProjectWriteTools).Assembly
             .GetTypes()
@@ -190,7 +190,8 @@ public class McpToolSchemaTests
             "network_write",
             "plc_read",
             "plc_write",
-            "hmi_write",
+            "hmi_write", "hmi_create_text",
+            "hmi_diagnose_sivarc_api", "hmi_inspect_unified_event_api", "hmi_inspect_screen_item",
             "read_cross_references", "vci_read", "vci_write", "library_read", "library_write"
         };
 
@@ -199,7 +200,7 @@ public class McpToolSchemaTests
     }
 
     [Fact]
-    public void McpReadOnlySurface_RemainsExactlyNineApprovedTools()
+    public void McpReadOnlySurface_RemainsExactlyTwelveApprovedTools()
     {
         var toolNames = new[]
         {
@@ -208,6 +209,7 @@ public class McpToolSchemaTests
             RequiredNetworkToolType("NetworkReadTools"),
             typeof(TiaMcpServer.Plc.PlcReadTools),
             typeof(TiaMcpServer.Hmi.HmiReadTools),
+            typeof(TiaMcpServer.Hmi.SiVarcDiagnosticTools),
             typeof(TiaMcpServer.CrossReferences.CrossReferenceReadTools),
             typeof(TiaMcpServer.Vci.VciReadTools),
             typeof(TiaMcpServer.Library.LibraryReadTools),
@@ -220,7 +222,7 @@ public class McpToolSchemaTests
             .ToArray();
 
         Assert.Equal(
-            new[] { "bind_project", "browse_project_tree", "get_project_status", "hmi_read", "library_read", "network_read", "plc_read", "read_cross_references", "vci_read" },
+            new[] { "bind_project", "browse_project_tree", "get_project_status", "hmi_read", "hmi_diagnose_sivarc_api", "hmi_inspect_unified_event_api", "hmi_inspect_screen_item", "library_read", "network_read", "plc_read", "read_cross_references", "vci_read" },
             toolNames);
         Assert.DoesNotContain("probe_network_object_attributes", toolNames);
     }
@@ -551,15 +553,17 @@ public class McpToolSchemaTests
             clientOptions: new McpClientOptions { ProtocolVersion = protocolVersion });
         var tools = await harness.Client.ListToolsAsync();
 
-        Assert.Equal(snapshot.Select(entry => entry.Key).Order(StringComparer.Ordinal),
-            tools.Select(tool => tool.Name).Order(StringComparer.Ordinal));
+        // The checked-in main-branch snapshot intentionally covers the established output contracts.
+        // Additive tools are validated separately below and must not force unrelated snapshot churn.
+        Assert.Subset(snapshot.Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal),
+            tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal));
         var previewTools = new HashSet<string>(StringComparer.Ordinal)
         {
             "archive_project", "close_project", "create_project", "hmi_write", "library_write", "network_write",
             "open_project", "plc_write", "save_project", "save_project_as", "vci_write",
         };
         var differing = new List<string>();
-        foreach (var tool in tools)
+        foreach (var tool in tools.Where(tool => snapshot.ContainsKey(tool.Name)))
         {
             var baseline = snapshot[tool.Name];
             var actual = tool.ProtocolTool.OutputSchema is { } schema ? JsonNode.Parse(schema.GetRawText()) : null;
