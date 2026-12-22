@@ -270,10 +270,19 @@ public static class HmiScreenWriter
                 if (textProperty?.GetValue(item) is not MultilingualText text)
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         $"Screen item type '{write.ItemType}' does not expose editable text through Openness.");
-                var language = HmiTextMapper.ProjectCultures(project).FirstOrDefault()
-                    ?? throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, "The project has no active HMI text language.");
-                HmiTextMapper.RequireProjectLanguage(project, language);
-                Set(outcome, "Text", () => HmiTextMapper.Write(text, new[] { new HmiText(language, write.Text) }));
+                var languages = HmiTextMapper.ProjectCultures(project);
+                if (languages.Count == 0)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                        "The project has no active HMI text languages.");
+
+                // A native HmiText stores its displayed caption as multilingual text.
+                // Writing only the first project language can leave the currently displayed
+                // language at the default value ("Text"). Apply the requested caption to
+                // every active project language so the object visibly shows the supplied text.
+                foreach (var language in languages)
+                    HmiTextMapper.RequireProjectLanguage(project, language);
+                Set(outcome, "Text", () => HmiTextMapper.Write(text,
+                    languages.Select(language => new HmiText(language, write.Text!)).ToArray()));
             }
 
             HmiWriteExecutionScope.ObserveResultingName(() => item!.Name);
