@@ -809,11 +809,13 @@ public static class HmiScreenWriter
         if (write.Underline is not null)
             SetNativeTextFontValue(font, "Underline", write.Underline.Value);
         if (write.FontWeight is not null)
+        {
             var bold = write.FontWeight.Equals("Bold", StringComparison.OrdinalIgnoreCase);
             if (!bold && !write.FontWeight.Equals("Normal", StringComparison.OrdinalIgnoreCase))
                 throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                     "fontWeight must be 'Normal' or 'Bold'.");
             SetNativeTextFontValue(font, "Bold", bold);
+        }
 
         if (write.ForegroundColor is not null)
         {
