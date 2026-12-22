@@ -46,7 +46,7 @@ public sealed class HmiCreateTextTool
         };
 
         return execution.RunAsync(new HmiWriteDomain(workerClient),
-            new WriteCall<HmiWriteOperationRequest>([operation], dryRun: false),
+            new WriteCall<HmiWriteOperationRequest>([operation], false),
             cancellationToken: cancellationToken);
     }
 }
