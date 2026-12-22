@@ -53,7 +53,11 @@ public static class HmiTextMapper
             var item = text.Items.FirstOrDefault(i => string.Equals(i.Language.Culture.Name, value.Culture, StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound, $"Text culture '{value.Culture}' was not found.");
             HmiWriteExecutionScope.MarkPossible();
-            item.Text = value.Text;
+            // WinCC Unified stores formatted text as XML markup, not as a plain string.
+            // A plain value (for example "HELLO") is rejected by Openness with
+            // "The argument 'text' has an invalid format."
+            var escapedText = System.Security.SecurityElement.Escape(value.Text) ?? string.Empty;
+            item.Text = $"<body><p>{escapedText}</p></body>";
         }
     }
 
