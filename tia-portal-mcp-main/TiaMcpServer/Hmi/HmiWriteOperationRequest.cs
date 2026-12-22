@@ -24,6 +24,13 @@ public sealed class HmiWriteOperationRequest : IOperationBatchItem
     public string? Text { get; set; }
     public string? BackgroundColor { get; set; }
     public string? BorderColor { get; set; }
+    public string? FontName { get; set; }
+    public int? FontSize { get; set; }
+    public bool? Italic { get; set; }
+    public string? Strikethrough { get; set; }
+    public bool? Underline { get; set; }
+    public string? FontWeight { get; set; }
+    public string? ForegroundColor { get; set; }
     public HmiButtonBackgroundDynamizationInfo? ButtonBackgroundDynamization { get; set; }
     public string? TagProperty { get; set; }
     public string? TagName { get; set; }
