@@ -452,6 +452,19 @@ public static class HmiScreenWriter
         {
             var requested = change.Property;
             var attribute = IoFieldPropertyAliases.TryGetValue(requested, out var mapped) ? mapped : requested;
+
+            // Position is assigned as a static layout value when the screen item is created.
+            // WinCC Unified treats Left/Top as movement-capable properties; binding either
+            // property as a tag dynamization creates an unwanted "Linear movement" entry in
+            // the Properties grid. Reject that request instead of silently creating animation.
+            if ((attribute.Equals("Left", StringComparison.OrdinalIgnoreCase)
+                    || attribute.Equals("Top", StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(change.Mode, "static", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"I/O-field position '{requested}' must be configured as a static value. Position dynamization is not supported by this creation workflow.");
+            }
+
             // Font is a nested HmiFontPart, not a scalar IEngineeringObject attribute.
             if (attribute.StartsWith("Font.", StringComparison.OrdinalIgnoreCase))
             {
