@@ -783,7 +783,7 @@ public static class HmiScreenWriter
         {
             // HmiFontPart exposes the font-family selector as FontName (HmiFontName enum).
             // SetFontPart resolves the enum using the loaded V21 API type.
-            SetFontPart(item, "Name", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
+            SetFontPart(item, "FontName", System.Text.Json.JsonSerializer.SerializeToElement(write.FontName));
         }
         if (write.FontSize is not null)
         {
@@ -793,7 +793,7 @@ public static class HmiScreenWriter
             SetFontPart(item, "Size", System.Text.Json.JsonSerializer.SerializeToElement(write.FontSize.Value));
         }
         if (write.FontWeight is not null)
-            SetFontPart(item, "Weight", System.Text.Json.JsonSerializer.SerializeToElement(write.FontWeight));
+            SetFontPart(item, "Bold", System.Text.Json.JsonSerializer.SerializeToElement(write.FontWeight));
         if (write.Italic is not null)
             SetFontPart(item, "Italic", System.Text.Json.JsonSerializer.SerializeToElement(write.Italic.Value));
         if (write.Strikethrough is not null)
@@ -804,7 +804,7 @@ public static class HmiScreenWriter
         {
             if (isButton)
             {
-                var buttonColorProperty = new[] { "ForeColor", "ForegroundColor", "TextColor" }
+                var buttonColorProperty = new[] { "ForegroundColor" }
                     .Select(name => item.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase))
                     .FirstOrDefault(property => property?.CanWrite == true && property.PropertyType == typeof(Color));
                 if (buttonColorProperty is null)
@@ -1329,7 +1329,11 @@ public static class HmiScreenWriter
             .FirstOrDefault(name => string.Equals(name, "Singlebit", StringComparison.OrdinalIgnoreCase))
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose ConditionType.Singlebit.");
-        conditionProperty.SetValue(mappingTable, Enum.Parse(conditionProperty.PropertyType, conditionName));
+        var requestedCondition = Enum.Parse(conditionProperty.PropertyType, conditionName);
+        conditionProperty.SetValue(mappingTable, requestedCondition);
+        if (!Equals(conditionProperty.GetValue(mappingTable), requestedCondition))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                "TIA Portal did not retain MappingTable.ConditionType = Singlebit for the button background dynamization.");
 
         var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -1364,12 +1368,15 @@ public static class HmiScreenWriter
         var offEntry = entryList[0];
         var onEntry = entryList[1];
 
-        // Siemens V21 documents that assigning Condition automatically calculates
-        // Relevant for SingleBit entries. Do not write Relevant: it is not writable
-        // through this Openness API and attempting to set it caused the reported failure.
+        // The SingleBit table needs both Condition and Relevant to identify the selected bit.
+        // Some V21 builds expose Relevant as read-only CLR metadata while still accepting
+        // the engineering attribute write. Try the public setter first, then the native
+        // IEngineeringObject attribute path; verify the stored mask either way.
         SetButtonSingleBitCondition(offEntry, 0UL, expectedRelevant: mask);
+        SetButtonSingleBitRelevant(offEntry, mask);
         SetButtonColorMappingValue(offEntry, colorWhenOff);
         SetButtonSingleBitCondition(onEntry, mask, expectedRelevant: mask);
+        SetButtonSingleBitRelevant(onEntry, mask);
         SetButtonColorMappingValue(onEntry, colorWhenOn);
     }
 
@@ -1409,6 +1416,35 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                     $"TIA Portal derived Relevant={actualRelevant} after Condition={condition}; expected bit mask {expectedRelevant}.");
         }
+    }
+
+    private static void SetButtonSingleBitRelevant(object entry, ulong relevant)
+    {
+        var property = entry.GetType().GetProperty("Relevant", BindingFlags.Instance | BindingFlags.Public);
+        var targetType = property is null ? null : Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        var converted = targetType is null ? null
+            : Convert.ChangeType(relevant, targetType, System.Globalization.CultureInfo.InvariantCulture);
+
+        if (property?.CanWrite == true)
+        {
+            property.SetValue(entry, converted);
+        }
+        else if (entry is IEngineeringObject engineeringEntry)
+        {
+            engineeringEntry.SetAttribute("Relevant", converted ?? relevant);
+        }
+        else
+        {
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The SingleBit mapping entry exposes no writable Relevant property or IEngineeringObject.SetAttribute path.");
+        }
+
+        var actual = property?.GetValue(entry);
+        if (actual is null && entry is IEngineeringObject readBackEntry)
+            actual = readBackEntry.GetAttribute("Relevant");
+        if (actual is null || Convert.ToUInt64(actual, System.Globalization.CultureInfo.InvariantCulture) != relevant)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain SingleBit mapping Relevant={relevant}; read-back was '{actual ?? "null"}'.");
     }
 
     private static void SetButtonColorMappingValue(object entry, Color color)
