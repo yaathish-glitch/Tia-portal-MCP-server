@@ -1372,17 +1372,17 @@ public static class HmiScreenWriter
         // Some V21 builds expose Relevant as read-only CLR metadata while still accepting
         // the engineering attribute write. Try the public setter first, then the native
         // IEngineeringObject attribute path; verify the stored mask either way.
-        SetButtonSingleBitCondition(offEntry, 0UL, expectedRelevant: mask);
+        SetButtonSingleBitCondition(offEntry, 0UL);
         SetButtonSingleBitRelevant(offEntry, mask);
         SetButtonColorMappingValue(offEntry, colorWhenOff);
-        SetButtonSingleBitCondition(onEntry, mask, expectedRelevant: mask);
+        SetButtonSingleBitCondition(onEntry, mask);
         SetButtonSingleBitRelevant(onEntry, mask);
         SetButtonColorMappingValue(onEntry, colorWhenOn);
     }
 
     // SingleBit Condition is the writable input. TIA Portal derives Relevant
     // automatically from the selected bit; Relevant is read back only for verification.
-    private static void SetButtonSingleBitCondition(object entry, ulong condition, ulong expectedRelevant)
+    private static void SetButtonSingleBitCondition(object entry, ulong condition)
     {
         var conditionProperty = entry.GetType().GetProperty("Condition", BindingFlags.Instance | BindingFlags.Public);
         if (conditionProperty?.CanWrite != true)
@@ -1406,16 +1406,6 @@ public static class HmiScreenWriter
         if (actualCondition is null || Convert.ToUInt64(actualCondition, System.Globalization.CultureInfo.InvariantCulture) != condition)
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain SingleBit mapping Condition={condition}.");
-
-        var relevantProperty = entry.GetType().GetProperty("Relevant", BindingFlags.Instance | BindingFlags.Public);
-        if (relevantProperty is not null)
-        {
-            var actualRelevant = relevantProperty.GetValue(entry);
-            if (actualRelevant is not null &&
-                Convert.ToUInt64(actualRelevant, System.Globalization.CultureInfo.InvariantCulture) != expectedRelevant)
-                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                    $"TIA Portal derived Relevant={actualRelevant} after Condition={condition}; expected bit mask {expectedRelevant}.");
-        }
     }
 
     private static void SetButtonSingleBitRelevant(object entry, ulong relevant)
