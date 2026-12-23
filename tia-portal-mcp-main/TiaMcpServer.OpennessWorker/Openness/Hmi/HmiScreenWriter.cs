@@ -1316,7 +1316,7 @@ public static class HmiScreenWriter
 
         var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "Button alternate-background-color tag dynamization does not expose ValueConverter.");
+                "Button background-color tag dynamization does not expose ValueConverter.");
         var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Button background-color tag dynamization does not expose MappingTable.");
@@ -1420,17 +1420,9 @@ public static class HmiScreenWriter
         if (property?.CanWrite != true || property.PropertyType != typeof(Color))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
-        // Siemens' V21 Openness example writes the mapping entry's Value directly.
-        // Use the engineering attribute API as well, so the change is committed to the
-        // engineering object model rather than relying only on a reflected CLR setter.
-        if (entry is IEngineeringObject engineeringEntry)
-        {
-            engineeringEntry.SetAttribute("Value", color);
-            var engineeringValue = engineeringEntry.GetAttribute("Value");
-            if (engineeringValue is Color storedColor && storedColor.ToArgb() == color.ToArgb())
-                return;
-        }
-
+        // Siemens V21 documents the mapping row's Value as a writable CLR property.
+        // Write it directly; do not route through SetAttribute, which is not required
+        // by the documented API and may reject otherwise-supported mapping values.
         property.SetValue(entry, color);
         var reflectedValue = property.GetValue(entry);
         if (reflectedValue is not Color actual || actual.ToArgb() != color.ToArgb())
