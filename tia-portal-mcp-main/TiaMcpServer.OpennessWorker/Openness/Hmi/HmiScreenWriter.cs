@@ -290,7 +290,7 @@ public static class HmiScreenWriter
                         .ToArray()));
             }
 
-            if (write.ItemType == "text" &&
+            if ((write.ItemType == "text" || write.ItemType == "button") &&
                 (write.FontName is not null || write.FontSize is not null || write.Italic is not null ||
                  write.Strikethrough is not null || write.Underline is not null || write.FontWeight is not null ||
                  write.ForegroundColor is not null))
@@ -326,8 +326,9 @@ public static class HmiScreenWriter
         // execution contract can verify the exact screen item targeted by the mutation.
         HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
             () => item.Name, write.ItemName, containerName: write.ScreenName);
-        if (IsItem(item, "HmiText") &&
-            (write.FontName is not null || write.FontSize is not null || write.ForegroundColor is not null))
+        if ((IsItem(item, "HmiText") || IsItem(item, "HmiButton")) &&
+            (write.FontName is not null || write.FontSize is not null || write.ForegroundColor is not null ||
+             write.FontWeight is not null || write.Italic is not null || write.Strikethrough is not null || write.Underline is not null))
         {
             Set(outcome, "Font / Appearance", () => ApplyNativeTextAppearance(item, write));
         }
@@ -767,13 +768,17 @@ public static class HmiScreenWriter
     /// </summary>
     private static void ApplyNativeTextAppearance(HmiScreenItemBase item, HmiWriteRequestInfo write)
     {
-        if (!IsItem(item, "HmiText"))
+        if (!IsItem(item, "HmiText") && !IsItem(item, "HmiButton"))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "Font and foreground styling are supported only for native HmiText objects.");
+                "Font styling is supported only for native HmiText and HmiButton objects.");
 
-        // Reuse the same HmiFontPart property writer already used by ioFieldProperties.
-        // This keeps the I/O-field pipeline untouched while applying identical typed
-        // property conversion and read-back validation to native Text objects.
+        // Reuse the same HmiFontPart property writer already used by I/O-field styling.
+        // Button font writes are additive: they use the button's native Font object and
+        // do not route through or alter the I/O-field property pipeline.
+        var isButton = IsItem(item, "HmiButton");
+        if (isButton && (write.Strikethrough is not null || write.Underline is not null))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button underline and strikethrough are not enabled by this MCP button-font operation.");
         if (write.FontName is not null)
         {
             // HmiFontPart exposes the font-family selector as FontName (HmiFontName enum).
@@ -787,8 +792,33 @@ public static class HmiScreenWriter
                     "fontSize must be greater than zero.");
             SetFontPart(item, "Size", System.Text.Json.JsonSerializer.SerializeToElement(write.FontSize.Value));
         }
+        if (write.FontWeight is not null)
+            SetFontPart(item, "Weight", System.Text.Json.JsonSerializer.SerializeToElement(write.FontWeight));
+        if (write.Italic is not null)
+            SetFontPart(item, "Italic", System.Text.Json.JsonSerializer.SerializeToElement(write.Italic.Value));
+        if (write.Strikethrough is not null)
+            SetFontPart(item, "StrikeOut", System.Text.Json.JsonSerializer.SerializeToElement(write.Strikethrough));
+        if (write.Underline is not null)
+            SetFontPart(item, "Underline", System.Text.Json.JsonSerializer.SerializeToElement(write.Underline.Value));
         if (write.ForegroundColor is not null)
         {
+            if (isButton)
+            {
+                var buttonColorProperty = new[] { "ForeColor", "ForegroundColor", "TextColor" }
+                    .Select(name => item.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase))
+                    .FirstOrDefault(property => property?.CanWrite == true && property.PropertyType == typeof(Color));
+                if (buttonColorProperty is null)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        "The loaded HmiButton type does not expose a writable native text-colour property.");
+                var buttonColor = ColorTranslator.FromHtml(write.ForegroundColor);
+                buttonColorProperty.SetValue(item, buttonColor);
+                var buttonColorReadBack = buttonColorProperty.GetValue(item);
+                if (buttonColorReadBack is not Color actualButtonColor || actualButtonColor.ToArgb() != buttonColor.ToArgb())
+                    throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                        $"TIA Portal did not retain HmiButton.{buttonColorProperty.Name}.");
+                return;
+            }
+
             var color = ColorTranslator.FromHtml(write.ForegroundColor);
 
             // Native Unified Text uses ForeColor (the property-grid caption is
@@ -1333,12 +1363,47 @@ public static class HmiScreenWriter
         var mask = 1UL << bitNumber;
         var offEntry = entryList[0];
         var onEntry = entryList[1];
-        SetMappingEntryValue(offEntry, "Condition", 0UL);
-        SetMappingEntryValue(offEntry, "Relevant", mask);
+        SetButtonMappingEntryValue(offEntry, "Condition", 0UL);
+        SetButtonMappingEntryValue(offEntry, "Relevant", mask);
         SetButtonColorMappingValue(offEntry, colorWhenOff);
-        SetMappingEntryValue(onEntry, "Condition", mask);
-        SetMappingEntryValue(onEntry, "Relevant", mask);
+        SetButtonMappingEntryValue(onEntry, "Condition", mask);
+        SetButtonMappingEntryValue(onEntry, "Relevant", mask);
         SetButtonColorMappingValue(onEntry, colorWhenOn);
+    }
+
+    // Button-only mapping writer. The I/O-field SingleBit path deliberately keeps
+    // SetMappingEntryValue unchanged; some V21 mapping members are exposed through
+    // IEngineeringObject attributes even when their CLR PropertyInfo is read-only.
+    private static void SetButtonMappingEntryValue(object entry, string propertyName, object value)
+    {
+        if (entry is IEngineeringObject engineeringEntry)
+        {
+            try
+            {
+                engineeringEntry.SetAttribute(propertyName, value);
+                var stored = engineeringEntry.GetAttribute(propertyName);
+                if (stored is not null && Convert.ToString(stored, System.Globalization.CultureInfo.InvariantCulture)
+                    == Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture))
+                    return;
+            }
+            catch (EngineeringException)
+            {
+                // Fall through to the public CLR property path, if writable.
+            }
+        }
+
+        var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite == true)
+        {
+            var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
+            property.SetValue(entry, converted);
+            if (Equals(property.GetValue(entry), converted))
+                return;
+        }
+
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"The installed Openness API does not expose a writable button mapping-entry '{propertyName}' through either the engineering attribute or CLR property API.");
     }
 
     private static void SetButtonColorMappingValue(object entry, Color color)
