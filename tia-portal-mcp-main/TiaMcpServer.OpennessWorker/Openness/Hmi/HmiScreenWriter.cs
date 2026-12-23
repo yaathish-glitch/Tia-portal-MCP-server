@@ -1363,47 +1363,52 @@ public static class HmiScreenWriter
         var mask = 1UL << bitNumber;
         var offEntry = entryList[0];
         var onEntry = entryList[1];
-        SetButtonMappingEntryValue(offEntry, "Condition", 0UL);
-        SetButtonMappingEntryValue(offEntry, "Relevant", mask);
+
+        // Siemens V21 documents that assigning Condition automatically calculates
+        // Relevant for SingleBit entries. Do not write Relevant: it is not writable
+        // through this Openness API and attempting to set it caused the reported failure.
+        SetButtonSingleBitCondition(offEntry, 0UL, expectedRelevant: mask);
         SetButtonColorMappingValue(offEntry, colorWhenOff);
-        SetButtonMappingEntryValue(onEntry, "Condition", mask);
-        SetButtonMappingEntryValue(onEntry, "Relevant", mask);
+        SetButtonSingleBitCondition(onEntry, mask, expectedRelevant: mask);
         SetButtonColorMappingValue(onEntry, colorWhenOn);
     }
 
-    // Button-only mapping writer. The I/O-field SingleBit path deliberately keeps
-    // SetMappingEntryValue unchanged; some V21 mapping members are exposed through
-    // IEngineeringObject attributes even when their CLR PropertyInfo is read-only.
-    private static void SetButtonMappingEntryValue(object entry, string propertyName, object value)
+    // SingleBit Condition is the writable input. TIA Portal derives Relevant
+    // automatically from the selected bit; Relevant is read back only for verification.
+    private static void SetButtonSingleBitCondition(object entry, ulong condition, ulong expectedRelevant)
     {
-        if (entry is IEngineeringObject engineeringEntry)
+        var conditionProperty = entry.GetType().GetProperty("Condition", BindingFlags.Instance | BindingFlags.Public);
+        if (conditionProperty?.CanWrite != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose a writable SingleBit mapping-entry Condition property.");
+
+        var targetType = Nullable.GetUnderlyingType(conditionProperty.PropertyType) ?? conditionProperty.PropertyType;
+        object convertedCondition;
+        try
         {
-            try
-            {
-                engineeringEntry.SetAttribute(propertyName, value);
-                var stored = engineeringEntry.GetAttribute(propertyName);
-                if (stored is not null && Convert.ToString(stored, System.Globalization.CultureInfo.InvariantCulture)
-                    == Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture))
-                    return;
-            }
-            catch (EngineeringException)
-            {
-                // Fall through to the public CLR property path, if writable.
-            }
+            convertedCondition = Convert.ChangeType(condition, targetType, System.Globalization.CultureInfo.InvariantCulture);
+            conditionProperty.SetValue(entry, convertedCondition);
+        }
+        catch (Exception ex) when (ex is ArgumentException or TargetInvocationException or InvalidCastException or FormatException or OverflowException)
+        {
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal rejected SingleBit mapping Condition={condition}: {ex.GetBaseException().Message}");
         }
 
-        var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite == true)
-        {
-            var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-            var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
-            property.SetValue(entry, converted);
-            if (Equals(property.GetValue(entry), converted))
-                return;
-        }
+        var actualCondition = conditionProperty.GetValue(entry);
+        if (actualCondition is null || Convert.ToUInt64(actualCondition, System.Globalization.CultureInfo.InvariantCulture) != condition)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain SingleBit mapping Condition={condition}.");
 
-        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-            $"The installed Openness API does not expose a writable button mapping-entry '{propertyName}' through either the engineering attribute or CLR property API.");
+        var relevantProperty = entry.GetType().GetProperty("Relevant", BindingFlags.Instance | BindingFlags.Public);
+        if (relevantProperty is not null)
+        {
+            var actualRelevant = relevantProperty.GetValue(entry);
+            if (actualRelevant is not null &&
+                Convert.ToUInt64(actualRelevant, System.Globalization.CultureInfo.InvariantCulture) != expectedRelevant)
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"TIA Portal derived Relevant={actualRelevant} after Condition={condition}; expected bit mask {expectedRelevant}.");
+        }
     }
 
     private static void SetButtonColorMappingValue(object entry, Color color)
