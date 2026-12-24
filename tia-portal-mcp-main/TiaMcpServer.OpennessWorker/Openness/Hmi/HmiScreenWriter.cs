@@ -1260,19 +1260,41 @@ public static class HmiScreenWriter
     private static void SetAndVerifyButtonMappingEntryValue(object entry, string propertyName, object value)
     {
         var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite != true)
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"The installed Openness API does not expose a writable mapping-entry '{propertyName}' property.");
-        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        var targetType = property is null
+            ? value.GetType()
+            : Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
-        property.SetValue(entry, converted);
+
+        // In some installed TIA Portal V21 builds, SingleBit mapping-entry metadata
+        // exposes Relevant as a read-only CLR property even though the engineering
+        // object supports writing that attribute. Prefer the public CLR setter when
+        // available; otherwise use the native Openness attribute API.
+        if (property?.CanWrite == true)
+        {
+            property.SetValue(entry, converted);
+        }
+        else if (entry is IEngineeringObject engineeringEntry)
+        {
+            engineeringEntry.SetAttribute(propertyName, converted);
+        }
+        else
+        {
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed Openness API exposes no writable CLR property or IEngineeringObject attribute for mapping-entry '{propertyName}'.");
+        }
+
         VerifyButtonMappingEntryValue(entry, propertyName, converted!);
     }
 
     private static void VerifyButtonMappingEntryValue(object entry, string propertyName, object expected)
     {
-        var actual = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
-        if (actual is null || !Equals(actual, expected))
+        var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        object? actual = property?.CanRead == true ? property.GetValue(entry) : null;
+        if (actual is null && entry is IEngineeringObject engineeringEntry)
+            actual = engineeringEntry.GetAttribute(propertyName);
+
+        if (actual is null || Convert.ToUInt64(actual, System.Globalization.CultureInfo.InvariantCulture)
+            != Convert.ToUInt64(expected, System.Globalization.CultureInfo.InvariantCulture))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain mapping-entry '{propertyName}'. Expected '{expected}', read back '{actual ?? "null"}'.");
     }
