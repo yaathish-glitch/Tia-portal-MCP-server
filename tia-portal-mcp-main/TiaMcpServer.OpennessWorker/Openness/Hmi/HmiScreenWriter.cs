@@ -1282,30 +1282,32 @@ public static class HmiScreenWriter
     private static void SetAndVerifyMappingMember(object target, string propertyName, object value, bool requireEnum = false)
     {
         var property = ResolveMappingProperty(target, propertyName);
-        if (property is not null)
+        if (property is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed Openness API exposes no writable interface or public property '{propertyName}' on '{target.GetType().FullName}'.");
+
+        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        object converted;
+        if (requireEnum)
         {
-            var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-            object converted;
-            if (requireEnum)
-            {
-                if (!targetType.IsEnum)
-                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                        $"Mapping member '{propertyName}' is not an enum on '{target.GetType().FullName}'.");
-                var enumName = Enum.GetNames(targetType).FirstOrDefault(name =>
-                    string.Equals(name, value.ToString(), StringComparison.OrdinalIgnoreCase))
-                    ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                        $"Mapping enum '{targetType.FullName}' does not contain '{value}'.");
-                converted = Enum.Parse(targetType, enumName);
-            }
-            else converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
-            property.SetValue(target, converted);
-            VerifyMappingMember(target, propertyName, converted);
-            return;
+            if (!targetType.IsEnum)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"Mapping member '{propertyName}' is not an enum on '{target.GetType().FullName}'.");
+            var enumName = Enum.GetNames(targetType).FirstOrDefault(name =>
+                string.Equals(name, value.ToString(), StringComparison.OrdinalIgnoreCase))
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"Mapping enum '{targetType.FullName}' does not contain '{value}'.");
+            converted = Enum.Parse(targetType, enumName);
+        }
+        else
+        {
+            converted = targetType.IsInstanceOfType(value)
+                ? value
+                : Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-            $"The installed Openness API exposes no writable interface property        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-            $"The installed Openness API exposes no writable interface property or write-enabled engineering attribute '{propertyName}' on '{target.GetType().FullName}'.");
+        property.SetValue(target, converted);
+        VerifyMappingMember(target, propertyName, converted);
     }
 
     private static void VerifyMappingMember(object target, string propertyName, object expected)
