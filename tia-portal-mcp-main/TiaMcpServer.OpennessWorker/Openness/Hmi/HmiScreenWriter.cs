@@ -1274,10 +1274,9 @@ public static class HmiScreenWriter
 
     private static bool CanReadMappingMember(object target, string propertyName)
     {
-        if (ResolveReadableMappingProperty(target, propertyName)?.CanRead == true) return true;
-        if (target is not IEngineeringObject engineeringObject) return false;
-        try { return engineeringObject.GetAttributeInfos().Any(info => string.Equals(info.Name, propertyName, StringComparison.Ordinal)); }
-        catch { return false; }
+        // Only use members the loaded CLR/Openness type actually exposes.
+        // IEngineeringObject in the installed V21 references has no GetAttributeInfos API.
+        return ResolveReadableMappingProperty(target, propertyName)?.CanRead == true;
     }
 
     private static void SetAndVerifyMappingMember(object target, string propertyName, object value, bool requireEnum = false)
@@ -1304,55 +1303,15 @@ public static class HmiScreenWriter
             return;
         }
 
-        if (target is IEngineeringObject engineeringObject)
-        {
-            var attribute = engineeringObject.GetAttributeInfos().FirstOrDefault(info =>
-                string.Equals(info.Name, propertyName, StringComparison.Ordinal));
-            var access = attribute?.AccessMode.ToString() ?? string.Empty;
-            if (attribute is not null && access.IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                var attributeType = attribute.GetType().GetProperty("Type")?.GetValue(attribute) as Type;
-                object attributeValue = value;
-                if (requireEnum)
-                {
-                    if (attributeType?.IsEnum != true)
-                        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                            $"Engineering attribute '{propertyName}' does not report an enum type.");
-                    var enumName = Enum.GetNames(attributeType).FirstOrDefault(name =>
-                        string.Equals(name, value.ToString(), StringComparison.OrdinalIgnoreCase))
-                        ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                            $"Engineering attribute enum '{attributeType.FullName}' does not contain '{value}'.");
-                    attributeValue = Enum.Parse(attributeType, enumName);
-                }
-                else if (attributeType is not null)
-                {
-                    var targetType = Nullable.GetUnderlyingType(attributeType) ?? attributeType;
-                    attributeValue = targetType.IsInstanceOfType(value)
-                        ? value
-                        : Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
-                }
-                engineeringObject.SetAttribute(propertyName, attributeValue);
-                var actual = engineeringObject.GetAttribute(propertyName);
-                if (!Equals(actual, attributeValue))
-                    throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                        $"TIA Portal did not retain mapping attribute '{propertyName}'. Expected '{attributeValue}', read back '{actual ?? "null"}'.");
-                return;
-            }
-        }
-
         throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"The installed Openness API exposes no writable interface property        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
             $"The installed Openness API exposes no writable interface property or write-enabled engineering attribute '{propertyName}' on '{target.GetType().FullName}'.");
     }
 
     private static void VerifyMappingMember(object target, string propertyName, object expected)
     {
         var property = ResolveReadableMappingProperty(target, propertyName);
-        object? actual = property?.GetValue(target);
-        if (property is null && target is IEngineeringObject engineeringObject)
-        {
-            try { actual = engineeringObject.GetAttribute(propertyName); }
-            catch { /* Report the readback failure below with the requested member name. */ }
-        }
+        var actual = property?.GetValue(target);
         if (actual is null || !Equals(actual, expected))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain mapping member '{propertyName}'. Expected '{expected}', read back '{actual ?? "null"}'.");
@@ -1370,20 +1329,6 @@ public static class HmiScreenWriter
             VerifyMappingColor(entry, color);
             return;
         }
-        if (entry is IEngineeringObject engineeringObject)
-        {
-            var attribute = engineeringObject.GetAttributeInfos().FirstOrDefault(info =>
-                string.Equals(info.Name, "Value", StringComparison.Ordinal));
-            var attributeType = attribute?.GetType().GetProperty("Type")?.GetValue(attribute) as Type;
-            if (attribute is not null &&
-                attribute.AccessMode.ToString().IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                (attributeType is null || attributeType == typeof(Color)))
-            {
-                engineeringObject.SetAttribute("Value", color);
-                VerifyMappingColor(entry, color);
-                return;
-            }
-        }
         throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
             "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
     }
@@ -1391,12 +1336,7 @@ public static class HmiScreenWriter
     private static void VerifyMappingColor(object entry, Color expected)
     {
         var property = ResolveReadableMappingProperty(entry, "Value");
-        object? actual = property?.GetValue(entry);
-        if (property is null && entry is IEngineeringObject engineeringObject)
-        {
-            try { actual = engineeringObject.GetAttribute("Value"); }
-            catch { /* Report readback failure below. */ }
-        }
+        var actual = property?.GetValue(entry);
         if (actual is not Color actualColor || actualColor.ToArgb() != expected.ToArgb())
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain the requested button background mapping color. Expected ARGB: {expected.ToArgb()}; read-back: {(actual is Color color ? color.ToArgb().ToString(System.Globalization.CultureInfo.InvariantCulture) : actual?.ToString() ?? "null")}.");
