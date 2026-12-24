@@ -1223,7 +1223,11 @@ public static class HmiScreenWriter
             var createdEntries = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
                 ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
                     "TIA Portal returned no SingleBit mapping entries.");
-            entryList = ((System.Collections.IEnumerable)createdEntries).Cast<object>().ToList();
+            entryList =
+            [
+                GetIndexedEntry(createdEntries, 0),
+                GetIndexedEntry(createdEntries, 1)
+            ];
         }
 
         // Reuse the exact two rows already present or returned by Create. The order
