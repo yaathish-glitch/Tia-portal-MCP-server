@@ -1216,13 +1216,18 @@ public static class HmiScreenWriter
                 string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The installed Openness API does not expose BitDynamizationType.SingleBit.");
-            _ = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) });
-            entryList = ((System.Collections.IEnumerable)entries).Cast<object>().ToList();
+
+            // Siemens' V21 Openness example configures the entries returned directly
+            // by Create(BitDynamizationType.SingleBit). Do not discard that collection
+            // and assume the MappingTable enumeration has the same row ordering.
+            var createdEntries = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
+                ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                    "TIA Portal returned no SingleBit mapping entries.");
+            entryList = ((System.Collections.IEnumerable)createdEntries).Cast<object>().ToList();
         }
 
-        // TIA may create the two default SingleBit rows as soon as the dynamization
-        // is added. Reuse those rows and overwrite their values; do not treat them as
-        // duplicate user configuration or attempt to append a second pair.
+        // Reuse the exact two rows already present or returned by Create. The order
+        // follows Siemens' documented API example: row 0 is bit OFF; row 1 is bit ON.
         if (entryList.Count != 2)
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"The button SingleBit mapping contains {entryList.Count} entries; exactly two are required. " +
@@ -1231,39 +1236,62 @@ public static class HmiScreenWriter
         var mask = 1UL << bitNumber;
         var offEntry = entryList[0];
         var onEntry = entryList[1];
-        SetMappingEntryValue(offEntry, "Condition", 0UL);
-        SetMappingEntryValue(offEntry, "Relevant", mask);
+        SetAndVerifyButtonMappingEntryValue(offEntry, "Condition", 0UL);
+        SetAndVerifyButtonMappingEntryValue(offEntry, "Relevant", mask);
         SetButtonColorMappingValue(offEntry, colorWhenOff);
-        SetMappingEntryValue(onEntry, "Condition", mask);
-        SetMappingEntryValue(onEntry, "Relevant", mask);
+        SetAndVerifyButtonMappingEntryValue(onEntry, "Condition", mask);
+        SetAndVerifyButtonMappingEntryValue(onEntry, "Relevant", mask);
         SetButtonColorMappingValue(onEntry, colorWhenOn);
+
+        // Read the mapping back from the engineering objects after all writes. A
+        // successful setter call alone is not proof that TIA retained both states.
+        VerifyButtonMappingEntryValue(offEntry, "Condition", 0UL);
+        VerifyButtonMappingEntryValue(offEntry, "Relevant", mask);
+        VerifyButtonMappingColor(offEntry, colorWhenOff);
+        VerifyButtonMappingEntryValue(onEntry, "Condition", mask);
+        VerifyButtonMappingEntryValue(onEntry, "Relevant", mask);
+        VerifyButtonMappingColor(onEntry, colorWhenOn);
+    }
+
+    private static void SetAndVerifyButtonMappingEntryValue(object entry, string propertyName, object value)
+    {
+        var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed Openness API does not expose a writable mapping-entry '{propertyName}' property.");
+        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
+        property.SetValue(entry, converted);
+        VerifyButtonMappingEntryValue(entry, propertyName, converted!);
+    }
+
+    private static void VerifyButtonMappingEntryValue(object entry, string propertyName, object expected)
+    {
+        var actual = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+        if (actual is null || !Equals(actual, expected))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain mapping-entry '{propertyName}'. Expected '{expected}', read back '{actual ?? "null"}'.");
     }
 
     private static void SetButtonColorMappingValue(object entry, Color color)
     {
-        // For a TagDynamization on HmiButton.BackColor, the mapping row's Value
-        // is the dynamically assigned background color. AlternateBackColor is a
-        // different button property and must not be used for this request.
+        // Siemens' V21 Openness example assigns MappingTableEntry.Value directly.
+        // Use that property setter rather than SetAttribute: the mapping row's Value
+        // is the actual color selected for the corresponding SingleBit state.
         var property = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
         if (property?.CanWrite != true || property.PropertyType != typeof(Color))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
-        // Siemens' V21 Openness example writes the mapping entry's Value directly.
-        // Use the engineering attribute API as well, so the change is committed to the
-        // engineering object model rather than relying only on a reflected CLR setter.
-        if (entry is IEngineeringObject engineeringEntry)
-        {
-            engineeringEntry.SetAttribute("Value", color);
-            var engineeringValue = engineeringEntry.GetAttribute("Value");
-            if (engineeringValue is Color storedColor && storedColor.ToArgb() == color.ToArgb())
-                return;
-        }
-
         property.SetValue(entry, color);
-        var reflectedValue = property.GetValue(entry);
-        if (reflectedValue is not Color actual || actual.ToArgb() != color.ToArgb())
+        VerifyButtonMappingColor(entry, color);
+    }
+
+    private static void VerifyButtonMappingColor(object entry, Color expected)
+    {
+        var actual = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+        if (actual is not Color actualColor || actualColor.ToArgb() != expected.ToArgb())
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                $"TIA Portal did not retain the requested button background color in mapping Value. Requested ARGB: {color.ToArgb()}; read-back: {reflectedValue ?? "null"}.");
+                $"TIA Portal did not retain the requested button background mapping color. Expected ARGB: {expected.ToArgb()}; read-back: {(actual is Color color ? color.ToArgb().ToString(System.Globalization.CultureInfo.InvariantCulture) : actual?.ToString() ?? "null")}.");
     }
 
     private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
