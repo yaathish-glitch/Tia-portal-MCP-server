@@ -1189,14 +1189,13 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Button background-color tag dynamization does not expose MappingTable.");
 
-        SetAndVerifyMappingMember(mappingTable, "ConditionType", "Singlebit", requireEnum: true);
-
         var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose MappingTable.Entries.");
         var entryList = ((System.Collections.IEnumerable)entries).Cast<object>().ToList();
         if (entryList.Count == 0)
         {
+            SetAndVerifyMappingMember(mappingTable, "ConditionType", "Singlebit", requireEnum: true);
             var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
                 method.Name == "Create" && method.GetParameters().Length == 1
                 && method.GetParameters()[0].ParameterType.IsEnum
@@ -1220,7 +1219,8 @@ public static class HmiScreenWriter
                 "No existing entries were deleted or replaced.");
 
         // Existing rows are reused only when they have a consistent runtime type and
-        // expose the complete SingleBit row contract. Incompatible rows are preserved.
+        // expose the Condition/Relevant/Value contract needed by this SingleBit mapping.
+        // Do not infer a row subtype from an undocumented CLR class name. Incompatible rows are preserved.
         var entryType = entryList[0].GetType();
         if (entryList.Any(entry => entry.GetType() != entryType))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -1231,6 +1231,7 @@ public static class HmiScreenWriter
                     $"The existing mapping rows ({entryType.FullName}) do not expose the required '{member}' member. " +
                     "They were left unchanged; the helper will not repurpose unknown mapping-entry types.");
 
+        SetAndVerifyMappingMember(mappingTable, "ConditionType", "Singlebit", requireEnum: true);
         var mask = 1UL << bitNumber;
         var offEntry = entryList[0];
         var onEntry = entryList[1];
