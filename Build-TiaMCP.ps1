@@ -3,6 +3,8 @@ $ErrorActionPreference = "Stop"
 $repoRoot = $PSScriptRoot
 $solutionDir = Join-Path $repoRoot "tia-portal-mcp-main"
 $solutionFile = Join-Path $solutionDir "TiaMcpServer.slnx"
+$locationPushed = $false
+$buildExitCode = 0
 
 function Invoke-DotNet {
     param(
@@ -25,7 +27,7 @@ try {
     Write-Host "========================================" -ForegroundColor Cyan
 
     if ([string]::IsNullOrWhiteSpace($repoRoot)) {
-        throw "Could not determine the script folder. Save this file as Build-TiaMCP.ps1 and run the saved file."
+        throw "Could not determine the script folder. Run the saved Build-TiaMCP.ps1 file."
     }
     if (-not (Test-Path -LiteralPath $solutionFile -PathType Leaf)) {
         throw "Solution file not found: $solutionFile"
@@ -35,6 +37,8 @@ try {
     }
 
     Push-Location $solutionDir
+    $locationPushed = $true
+
     Write-Host "`nRepository: $repoRoot" -ForegroundColor Gray
     Write-Host "Solution:   $solutionFile" -ForegroundColor Gray
 
@@ -43,14 +47,19 @@ try {
     Invoke-DotNet -Arguments @("build", $solutionFile, "-c", "Release", "--no-restore") -Step "Release build"
 
     Write-Host "`nBUILD SUCCESSFUL" -ForegroundColor Green
-    Write-Host "The Release build completed. This script does not change your TIA Portal project." -ForegroundColor Green
+    Write-Host "The Release build completed. Your TIA Portal project was not modified." -ForegroundColor Green
 }
 catch {
+    $buildExitCode = 1
     Write-Host "`nBUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Review the errors above before connecting this build to Claude Desktop." -ForegroundColor Yellow
+    Write-Host "Review the errors above. If a DLL is locked, close Claude Desktop and the running MCP server, then retry." -ForegroundColor Yellow
 }
 finally {
-    if ((Get-Location).Path -eq $solutionDir) { Pop-Location }
-    Write-Host "`nPress Enter to close..." -ForegroundColor Cyan
-    [void](Read-Host)
+    if ($locationPushed) {
+        Pop-Location
+    }
+}
+
+if ($buildExitCode -ne 0) {
+    exit $buildExitCode
 }
