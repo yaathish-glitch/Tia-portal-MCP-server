@@ -1347,9 +1347,16 @@ public static class HmiScreenWriter
         var property = ResolveMappingProperty(entry, "Value");
         if (property is not null)
         {
-            if (property.PropertyType != typeof(Color))
+            // TIA Portal V21 exposes MappingTableEntryBitmask.Value as Object even
+            // though the live getter returns System.Drawing.Color and the public
+            // setter accepts Object. Permit that exact runtime shape only after
+            // confirming the current value is a Color; retain strict typing for
+            // every other declared property type.
+            var supportsColorValue = property.PropertyType == typeof(Color)
+                || (property.PropertyType == typeof(object) && property.GetValue(entry) is Color);
+            if (!supportsColorValue)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    $"Mapping-entry Value has type '{property.PropertyType.FullName}', not System.Drawing.Color.");
+                    $"Mapping-entry Value is declared as '{property.PropertyType.FullName}' and does not expose a current System.Drawing.Color value.");
             property.SetValue(entry, color);
             VerifyMappingColor(entry, color);
             return;
