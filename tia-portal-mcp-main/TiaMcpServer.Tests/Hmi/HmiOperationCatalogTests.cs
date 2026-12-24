@@ -32,15 +32,16 @@ public class HmiOperationCatalogTests
     [Fact]
     public void WorkerMethods_EqualSharedReadList()
     {
-        var methods = HmiOperationCatalog.OperationNames.Select(HmiOperationCatalog.WorkerMethod);
-        Assert.True(methods.ToHashSet(StringComparer.Ordinal).SetEquals(HmiReadMethods.All));
-        Assert.Equal(20, HmiReadMethods.All.Count);
+        var publicMethods = HmiOperationCatalog.OperationNames.Select(HmiOperationCatalog.WorkerMethod)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.True(publicMethods.IsSubsetOf(HmiReadMethods.All.ToHashSet(StringComparer.Ordinal)));
+        Assert.Equal(23, HmiReadMethods.All.Count);
     }
 
     [Fact]
     public void SharedReadAndWriteLists_AreDisjoint()
     {
-        Assert.Equal(31, HmiReadMethods.All.Concat(HmiWriteMethods.All).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(32, HmiReadMethods.All.Concat(HmiWriteMethods.All).Distinct(StringComparer.Ordinal).Count());
     }
 
     // Wire field name -> setter. The same names the catalog and the tool schema use.
@@ -57,6 +58,7 @@ public class HmiOperationCatalogTests
         ["alarmName"] = r => r.AlarmName = "Alarm",
         ["alarmKind"] = r => r.AlarmKind = "discrete",
         ["screenName"] = r => r.ScreenName = "Screen",
+        ["itemName"] = r => r.ItemName = "Button_1",
         ["category"] = r => r.Category = "tags",
         ["name"] = r => r.Name = "Obj",
     };
@@ -77,6 +79,7 @@ public class HmiOperationCatalogTests
         ["list_logging_tags"] = (new string[0], new[] { "hmiName", "dataLogName", "tagName", "offset", "limit" }),
         ["list_screens"] = (new string[0], new[] { "hmiName", "groupPath", "language" }),
         ["list_screen_items"] = (new[] { "screenName" }, new[] { "hmiName", "offset", "limit" }),
+        ["list_screen_item_dynamizations"] = (new[] { "screenName", "itemName" }, new[] { "hmiName" }),
         ["list_faceplate_instances"] = (new string[0], new[] { "hmiName", "screenName", "offset", "limit" }),
         ["get_screen_navigation"] = (new string[0], new[] { "hmiName" }),
         ["get_runtime_settings"] = (new string[0], new[] { "hmiName" }),

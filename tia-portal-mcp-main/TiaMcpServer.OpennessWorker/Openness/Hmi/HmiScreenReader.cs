@@ -289,6 +289,29 @@ public static class HmiScreenReader
             .ToList();
     }
 
+    /// <summary>Resolve one screen item without changing the project.</summary>
+    internal static (string Screen, HmiScreenItemBase Item) FindScreenItem(
+        HmiSoftware software, string screenName, string itemName)
+    {
+        var (resolvedScreen, screen) = FindScreen(software, screenName);
+        var matches = HmiReadLog.Guard(
+                () => screen.ScreenItems.ToList(),
+                $"The items of screen '{resolvedScreen}'")
+            .Where(item => string.Equals(
+                HmiReadLog.Guard(() => item.Name, $"A screen item name of screen '{resolvedScreen}'"),
+                itemName, StringComparison.OrdinalIgnoreCase))
+            .Take(2)
+            .ToList();
+
+        if (matches.Count == 0)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                $"Screen item '{itemName}' was not found on screen '{resolvedScreen}'. Use list_screen_items to verify its exact name.");
+        if (matches.Count > 1)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous,
+                $"More than one screen item matched '{itemName}' on screen '{resolvedScreen}'.");
+        return (resolvedScreen, matches[0]);
+    }
+
     private static (string Name, HmiScreen Screen) FindScreen(HmiSoftware software, string screenName)
     {
         // Exact root hit skips the full walk; case variants and group screens fall through to the scan.

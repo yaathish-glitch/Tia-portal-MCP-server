@@ -38,6 +38,10 @@ public static class HmiReadDispatch
             "hmi_list_logs" => HmiLogReader.ListLogs(Software()),
             "hmi_list_screens" => HmiScreenReader.ListScreens(Software(), query.GroupPath, query.Language),
             "hmi_list_screen_items" => HmiScreenReader.ListScreenItems(Software(), query.ScreenName ?? throw MissingField("screenName"), paging, project),
+            "hmi_list_screen_item_dynamizations" => HmiScreenDynamizationReader.Read(
+                Software(),
+                query.ScreenName ?? throw MissingField("screenName"),
+                query.ItemName ?? throw MissingField("itemName")),
             "hmi_inspect_unified_event_api" => UnifiedEventApiDiagnostic.Inspect(project),
             "hmi_inspect_screen_item" => HmiScreenItemInspector.Inspect(Software(),
                 query.ScreenName ?? throw MissingField("screenName"),

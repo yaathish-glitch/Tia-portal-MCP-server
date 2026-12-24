@@ -38,6 +38,7 @@ public static class HmiOperationCatalog
         ["list_logging_tags"] = Op(NoFields, new[] { "hmiName", "dataLogName", "tagName" }, paged: true),
         ["list_screens"] = Op(NoFields, new[] { "hmiName", "groupPath", "language" }),
         ["list_screen_items"] = Op(new[] { "screenName" }, new[] { "hmiName" }, paged: true),
+        ["list_screen_item_dynamizations"] = Op(new[] { "screenName", "itemName" }, new[] { "hmiName" }),
         ["list_faceplate_instances"] = Op(NoFields, new[] { "hmiName", "screenName" }, paged: true),
         ["get_screen_navigation"] = Op(NoFields, new[] { "hmiName" }),
         ["get_runtime_settings"] = Op(NoFields, new[] { "hmiName" }),
@@ -79,6 +80,7 @@ public static class HmiOperationCatalog
         ("alarmName", op => op.AlarmName is not null),
         ("alarmKind", op => op.AlarmKind is not null),
         ("screenName", op => op.ScreenName is not null),
+        ("itemName", op => op.ItemName is not null),
         ("category", op => op.Category is not null),
         ("name", op => op.Name is not null),
     };
@@ -89,6 +91,7 @@ public static class HmiOperationCatalog
         ("alarmName", op => op.AlarmName),
         ("alarmKind", op => op.AlarmKind),
         ("screenName", op => op.ScreenName),
+        ("itemName", op => op.ItemName),
         ("category", op => op.Category),
     };
 
@@ -100,6 +103,7 @@ public static class HmiOperationCatalog
         ("dataLogName", op => op.DataLogName),
         ("alarmName", op => op.AlarmName),
         ("screenName", op => op.ScreenName),
+        ("itemName", op => op.ItemName),
         ("name", op => op.Name),
     };
 
@@ -130,6 +134,7 @@ public static class HmiOperationCatalog
             AlarmName = operation.AlarmName,
             AlarmKind = operation.AlarmKind,
             ScreenName = operation.ScreenName,
+            ItemName = operation.ItemName,
             Category = operation.Category,
             Name = operation.Name,
         };
