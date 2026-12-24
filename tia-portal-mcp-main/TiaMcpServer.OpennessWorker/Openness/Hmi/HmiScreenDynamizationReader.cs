@@ -148,7 +148,7 @@ internal static class HmiScreenDynamizationReader
         result.ValueCanWrite = valueProperty?.CanWrite;
         result.ValueSetterVisibility = Visibility(valueProperty?.GetSetMethod(nonPublic: true));
         result.ValueReadStatus = valueProperty?.CanRead == true
-            ? "The existing read path successfully read Value; see the Value field on this entry."
+            ? "A public Value getter is exposed; the Value field contains the readback when available."
             : "No public Value getter is exposed by the live runtime type.";
         return result;
     }
