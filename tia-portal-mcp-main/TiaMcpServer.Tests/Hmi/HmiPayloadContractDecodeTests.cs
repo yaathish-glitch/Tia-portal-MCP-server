@@ -153,6 +153,19 @@ public class HmiPayloadContractDecodeTests
             } },
         { "list_screen_items", new HmiScreenItemListInfo
             { Screen = "s", Page = new HmiPage(0, 100, 1, null), Items = { new HmiScreenItemInfo { Name = "b", ItemType = "HmiButton", Left = 1, Top = 2, Width = 3, Height = null } } } },
+        { "list_screen_item_dynamizations", new HmiScreenItemDynamizationListInfo
+            {
+                Screen = "s", Item = "b", ItemType = "HmiButton", IsComplete = true, ProjectWasModified = false,
+                Dynamizations =
+                {
+                    new HmiScreenItemDynamizationInfo
+                    {
+                        PropertyName = "BackColor", DynamizationType = "TagDynamization", Tag = "TRIAL_2",
+                        ValueConverterType = "SingleBit", MappingTableType = "MappingTable", ConditionType = "Bit",
+                        Entries = { new HmiDynamizationMappingEntryInfo { EntryType = "MappingEntry", Condition = "0", Relevant = "1", Value = "#FFFF0000" } },
+                    },
+                },
+            } },
         { "list_faceplate_instances", new HmiFaceplateInstanceListInfo
             {
                 Page = new HmiPage(0, 100, 2, null),
