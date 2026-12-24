@@ -1311,10 +1311,10 @@ public static class HmiScreenWriter
             var access = attribute?.AccessMode.ToString() ?? string.Empty;
             if (attribute is not null && access.IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0)
             {
+                var attributeType = attribute.GetType().GetProperty("Type")?.GetValue(attribute) as Type;
                 object attributeValue = value;
                 if (requireEnum)
                 {
-                    var attributeType = attribute.GetType().GetProperty("Type")?.GetValue(attribute) as Type;
                     if (attributeType?.IsEnum != true)
                         throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                             $"Engineering attribute '{propertyName}' does not report an enum type.");
@@ -1323,6 +1323,13 @@ public static class HmiScreenWriter
                         ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                             $"Engineering attribute enum '{attributeType.FullName}' does not contain '{value}'.");
                     attributeValue = Enum.Parse(attributeType, enumName);
+                }
+                else if (attributeType is not null)
+                {
+                    var targetType = Nullable.GetUnderlyingType(attributeType) ?? attributeType;
+                    attributeValue = targetType.IsInstanceOfType(value)
+                        ? value
+                        : Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
                 }
                 engineeringObject.SetAttribute(propertyName, attributeValue);
                 var actual = engineeringObject.GetAttribute(propertyName);
@@ -1367,7 +1374,10 @@ public static class HmiScreenWriter
         {
             var attribute = engineeringObject.GetAttributeInfos().FirstOrDefault(info =>
                 string.Equals(info.Name, "Value", StringComparison.Ordinal));
-            if (attribute is not null && attribute.AccessMode.ToString().IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0)
+            var attributeType = attribute?.GetType().GetProperty("Type")?.GetValue(attribute) as Type;
+            if (attribute is not null &&
+                attribute.AccessMode.ToString().IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                (attributeType is null || attributeType == typeof(Color)))
             {
                 engineeringObject.SetAttribute("Value", color);
                 VerifyMappingColor(entry, color);
