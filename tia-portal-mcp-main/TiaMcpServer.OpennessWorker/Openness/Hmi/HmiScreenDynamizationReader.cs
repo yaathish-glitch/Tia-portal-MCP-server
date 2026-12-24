@@ -83,7 +83,8 @@ internal static class HmiScreenDynamizationReader
                                 EntryType = row.GetType().FullName,
                                 Condition = ReadValue(row, "Condition", result.Messages),
                                 Relevant = ReadValue(row, "Relevant", result.Messages),
-                                Value = ReadValue(row, "Value", result.Messages)
+                                Value = ReadValue(row, "Value", result.Messages),
+                                Api = DescribeMappingEntryApi(row)
                             });
                         }
                     }
@@ -100,6 +101,66 @@ internal static class HmiScreenDynamizationReader
 
         result.IsComplete = result.IsComplete && result.Messages.Count == 0;
         return result;
+    }
+
+
+    private static HmiMappingEntryApiInfo DescribeMappingEntryApi(object entry)
+    {
+        var type = entry.GetType();
+        var result = new HmiMappingEntryApiInfo
+        {
+            RuntimeType = type.AssemblyQualifiedName,
+            BaseType = type.BaseType?.AssemblyQualifiedName,
+            Interfaces = type.GetInterfaces()
+                .Select(value => value.AssemblyQualifiedName ?? value.FullName ?? value.Name)
+                .OrderBy(value => value, StringComparer.Ordinal)
+                .ToList()
+        };
+
+        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                     .OrderBy(value => value.Name, StringComparer.Ordinal))
+        {
+            var getter = property.GetGetMethod(nonPublic: true);
+            var setter = property.GetSetMethod(nonPublic: true);
+            result.Properties.Add(new HmiMappingEntryPropertyInfo
+            {
+                Name = property.Name,
+                PropertyType = property.PropertyType.AssemblyQualifiedName,
+                CanRead = property.CanRead,
+                CanWrite = property.CanWrite,
+                GetterVisibility = Visibility(getter),
+                SetterVisibility = Visibility(setter)
+            });
+        }
+
+        result.PublicMethods = type.GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .Where(method => method.Name.Contains("Value", StringComparison.OrdinalIgnoreCase)
+                || method.Name.Contains("Attribute", StringComparison.OrdinalIgnoreCase)
+                || method.Name.Contains("Engineering", StringComparison.OrdinalIgnoreCase))
+            .Select(method => method.ToString() ?? method.Name)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, StringComparer.Ordinal)
+            .ToList();
+
+        var valueProperty = type.GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
+        result.ValuePropertyType = valueProperty?.PropertyType.AssemblyQualifiedName;
+        result.ValueCanRead = valueProperty?.CanRead;
+        result.ValueCanWrite = valueProperty?.CanWrite;
+        result.ValueSetterVisibility = Visibility(valueProperty?.GetSetMethod(nonPublic: true));
+        result.ValueReadStatus = valueProperty?.CanRead == true
+            ? "The existing read path successfully read Value; see the Value field on this entry."
+            : "No public Value getter is exposed by the live runtime type.";
+        return result;
+    }
+
+    private static string? Visibility(MethodInfo? method)
+    {
+        if (method is null) return null;
+        if (method.IsPublic) return "public";
+        if (method.IsFamily) return "protected";
+        if (method.IsAssembly) return "internal";
+        if (method.IsPrivate) return "private";
+        return "non-public";
     }
 
     private static object? ReadMember(object target, string name, List<string> messages)
