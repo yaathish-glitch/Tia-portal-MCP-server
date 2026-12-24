@@ -45,6 +45,9 @@ public sealed class HmiMappingEntryApiInfo
     public bool? ValueCanRead { get; set; }
     public bool? ValueCanWrite { get; set; }
     public string? ValueSetterVisibility { get; set; }
+    public string? ValueRuntimeType { get; set; }
+    public string? ValueSetterParameterType { get; set; }
+    public string? ValueGetterReadStatus { get; set; }
 }
 
 public sealed class HmiMappingEntryPropertyInfo
