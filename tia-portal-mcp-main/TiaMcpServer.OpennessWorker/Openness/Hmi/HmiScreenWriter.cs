@@ -1189,15 +1189,7 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Button background-color tag dynamization does not expose MappingTable.");
 
-        var conditionProperty = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public);
-        if (conditionProperty?.CanWrite != true || !conditionProperty.PropertyType.IsEnum)
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose a writable MappingTable.ConditionType enum.");
-        var conditionName = Enum.GetNames(conditionProperty.PropertyType)
-            .FirstOrDefault(name => string.Equals(name, "Singlebit", StringComparison.OrdinalIgnoreCase))
-            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose ConditionType.Singlebit.");
-        conditionProperty.SetValue(mappingTable, Enum.Parse(conditionProperty.PropertyType, conditionName));
+        SetAndVerifyMappingMember(mappingTable, "ConditionType", "Singlebit", requireEnum: true);
 
         var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -1216,83 +1208,184 @@ public static class HmiScreenWriter
                 string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The installed Openness API does not expose BitDynamizationType.SingleBit.");
-
-            // Siemens' V21 Openness example configures the entries returned directly
-            // by Create(BitDynamizationType.SingleBit). Do not discard that collection
-            // and assume the MappingTable enumeration has the same row ordering.
             var createdEntries = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
                 ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
                     "TIA Portal returned no SingleBit mapping entries.");
-            entryList =
-            [
-                GetIndexedEntry(createdEntries, 0),
-                GetIndexedEntry(createdEntries, 1)
-            ];
+            entryList = [ GetIndexedEntry(createdEntries, 0), GetIndexedEntry(createdEntries, 1) ];
         }
 
-        // Reuse the exact two rows already present or returned by Create. The order
-        // follows Siemens' documented API example: row 0 is bit OFF; row 1 is bit ON.
         if (entryList.Count != 2)
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"The button SingleBit mapping contains {entryList.Count} entries; exactly two are required. " +
-                "The existing table was left unchanged.");
+                "No existing entries were deleted or replaced.");
+
+        // Existing rows are reused only when they have a consistent runtime type and
+        // expose the complete SingleBit row contract. Incompatible rows are preserved.
+        var entryType = entryList[0].GetType();
+        if (entryList.Any(entry => entry.GetType() != entryType))
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The existing mapping rows have different runtime types. They were left unchanged; inspect the dynamization before retrying.");
+        foreach (var member in new[] { "Condition", "Relevant", "Value" })
+            if (!CanReadMappingMember(entryList[0], member) || !CanReadMappingMember(entryList[1], member))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"The existing mapping rows ({entryType.FullName}) do not expose the required '{member}' member. " +
+                    "They were left unchanged; the helper will not repurpose unknown mapping-entry types.");
 
         var mask = 1UL << bitNumber;
         var offEntry = entryList[0];
         var onEntry = entryList[1];
-        SetAndVerifyButtonMappingEntryValue(offEntry, "Condition", 0UL);
-        SetAndVerifyButtonMappingEntryValue(offEntry, "Relevant", mask);
-        SetButtonColorMappingValue(offEntry, colorWhenOff);
-        SetAndVerifyButtonMappingEntryValue(onEntry, "Condition", mask);
-        SetAndVerifyButtonMappingEntryValue(onEntry, "Relevant", mask);
-        SetButtonColorMappingValue(onEntry, colorWhenOn);
+        SetAndVerifyMappingMember(offEntry, "Condition", 0UL);
+        SetAndVerifyMappingMember(offEntry, "Relevant", mask);
+        SetAndVerifyMappingColor(offEntry, colorWhenOff);
+        SetAndVerifyMappingMember(onEntry, "Condition", mask);
+        SetAndVerifyMappingMember(onEntry, "Relevant", mask);
+        SetAndVerifyMappingColor(onEntry, colorWhenOn);
 
-        // Read the mapping back from the engineering objects after all writes. A
-        // successful setter call alone is not proof that TIA retained both states.
-        VerifyButtonMappingEntryValue(offEntry, "Condition", 0UL);
-        VerifyButtonMappingEntryValue(offEntry, "Relevant", mask);
-        VerifyButtonMappingColor(offEntry, colorWhenOff);
-        VerifyButtonMappingEntryValue(onEntry, "Condition", mask);
-        VerifyButtonMappingEntryValue(onEntry, "Relevant", mask);
-        VerifyButtonMappingColor(onEntry, colorWhenOn);
+        VerifyMappingMember(offEntry, "Condition", 0UL);
+        VerifyMappingMember(offEntry, "Relevant", mask);
+        VerifyMappingColor(offEntry, colorWhenOff);
+        VerifyMappingMember(onEntry, "Condition", mask);
+        VerifyMappingMember(onEntry, "Relevant", mask);
+        VerifyMappingColor(onEntry, colorWhenOn);
     }
 
-    private static void SetAndVerifyButtonMappingEntryValue(object entry, string propertyName, object value)
+    // Resolve interface properties first: Siemens engineering proxies can implement
+    // writable members explicitly, leaving the concrete runtime type apparently read-only.
+    private static PropertyInfo? ResolveMappingProperty(object target, string propertyName)
     {
-        var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite != true)
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                $"The installed Openness API does not expose a writable mapping-entry '{propertyName}' property.");
-        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-        var converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
-        property.SetValue(entry, converted);
-        VerifyButtonMappingEntryValue(entry, propertyName, converted!);
+        var runtimeType = target.GetType();
+        var interfaceProperty = runtimeType.GetInterfaces()
+            .Select(iface => iface.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public))
+            .FirstOrDefault(property => property?.CanRead == true && property.CanWrite == true);
+        if (interfaceProperty is not null) return interfaceProperty;
+        var classProperty = runtimeType.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        return classProperty?.CanRead == true && classProperty.CanWrite == true ? classProperty : null;
     }
 
-    private static void VerifyButtonMappingEntryValue(object entry, string propertyName, object expected)
+    private static PropertyInfo? ResolveReadableMappingProperty(object target, string propertyName)
     {
-        var actual = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+        var runtimeType = target.GetType();
+        return runtimeType.GetInterfaces()
+            .Select(iface => iface.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public))
+            .FirstOrDefault(property => property?.CanRead == true)
+            ?? runtimeType.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+    }
+
+    private static bool CanReadMappingMember(object target, string propertyName)
+    {
+        if (ResolveReadableMappingProperty(target, propertyName)?.CanRead == true) return true;
+        if (target is not IEngineeringObject engineeringObject) return false;
+        try { return engineeringObject.GetAttributeInfos().Any(info => string.Equals(info.Name, propertyName, StringComparison.Ordinal)); }
+        catch { return false; }
+    }
+
+    private static void SetAndVerifyMappingMember(object target, string propertyName, object value, bool requireEnum = false)
+    {
+        var property = ResolveMappingProperty(target, propertyName);
+        if (property is not null)
+        {
+            var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+            object converted;
+            if (requireEnum)
+            {
+                if (!targetType.IsEnum)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"Mapping member '{propertyName}' is not an enum on '{target.GetType().FullName}'.");
+                var enumName = Enum.GetNames(targetType).FirstOrDefault(name =>
+                    string.Equals(name, value.ToString(), StringComparison.OrdinalIgnoreCase))
+                    ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"Mapping enum '{targetType.FullName}' does not contain '{value}'.");
+                converted = Enum.Parse(targetType, enumName);
+            }
+            else converted = Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
+            property.SetValue(target, converted);
+            VerifyMappingMember(target, propertyName, converted);
+            return;
+        }
+
+        if (target is IEngineeringObject engineeringObject)
+        {
+            var attribute = engineeringObject.GetAttributeInfos().FirstOrDefault(info =>
+                string.Equals(info.Name, propertyName, StringComparison.Ordinal));
+            var access = attribute?.AccessMode.ToString() ?? string.Empty;
+            if (attribute is not null && access.IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                object attributeValue = value;
+                if (requireEnum)
+                {
+                    var attributeType = attribute.GetType().GetProperty("Type")?.GetValue(attribute) as Type;
+                    if (attributeType?.IsEnum != true)
+                        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                            $"Engineering attribute '{propertyName}' does not report an enum type.");
+                    var enumName = Enum.GetNames(attributeType).FirstOrDefault(name =>
+                        string.Equals(name, value.ToString(), StringComparison.OrdinalIgnoreCase))
+                        ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                            $"Engineering attribute enum '{attributeType.FullName}' does not contain '{value}'.");
+                    attributeValue = Enum.Parse(attributeType, enumName);
+                }
+                engineeringObject.SetAttribute(propertyName, attributeValue);
+                var actual = engineeringObject.GetAttribute(propertyName);
+                if (!Equals(actual, attributeValue))
+                    throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                        $"TIA Portal did not retain mapping attribute '{propertyName}'. Expected '{attributeValue}', read back '{actual ?? "null"}'.");
+                return;
+            }
+        }
+
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"The installed Openness API exposes no writable interface property or write-enabled engineering attribute '{propertyName}' on '{target.GetType().FullName}'.");
+    }
+
+    private static void VerifyMappingMember(object target, string propertyName, object expected)
+    {
+        var property = ResolveReadableMappingProperty(target, propertyName);
+        object? actual = property?.GetValue(target);
+        if (property is null && target is IEngineeringObject engineeringObject)
+        {
+            try { actual = engineeringObject.GetAttribute(propertyName); }
+            catch { /* Report the readback failure below with the requested member name. */ }
+        }
         if (actual is null || !Equals(actual, expected))
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                $"TIA Portal did not retain mapping-entry '{propertyName}'. Expected '{expected}', read back '{actual ?? "null"}'.");
+                $"TIA Portal did not retain mapping member '{propertyName}'. Expected '{expected}', read back '{actual ?? "null"}'.");
     }
 
-    private static void SetButtonColorMappingValue(object entry, Color color)
+    private static void SetAndVerifyMappingColor(object entry, Color color)
     {
-        // Siemens' V21 Openness example assigns MappingTableEntry.Value directly.
-        // Use that property setter rather than SetAttribute: the mapping row's Value
-        // is the actual color selected for the corresponding SingleBit state.
-        var property = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite != true || property.PropertyType != typeof(Color))
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
-        property.SetValue(entry, color);
-        VerifyButtonMappingColor(entry, color);
+        var property = ResolveMappingProperty(entry, "Value");
+        if (property is not null)
+        {
+            if (property.PropertyType != typeof(Color))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"Mapping-entry Value has type '{property.PropertyType.FullName}', not System.Drawing.Color.");
+            property.SetValue(entry, color);
+            VerifyMappingColor(entry, color);
+            return;
+        }
+        if (entry is IEngineeringObject engineeringObject)
+        {
+            var attribute = engineeringObject.GetAttributeInfos().FirstOrDefault(info =>
+                string.Equals(info.Name, "Value", StringComparison.Ordinal));
+            if (attribute is not null && attribute.AccessMode.ToString().IndexOf("Write", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                engineeringObject.SetAttribute("Value", color);
+                VerifyMappingColor(entry, color);
+                return;
+            }
+        }
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
     }
 
-    private static void VerifyButtonMappingColor(object entry, Color expected)
+    private static void VerifyMappingColor(object entry, Color expected)
     {
-        var actual = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+        var property = ResolveReadableMappingProperty(entry, "Value");
+        object? actual = property?.GetValue(entry);
+        if (property is null && entry is IEngineeringObject engineeringObject)
+        {
+            try { actual = engineeringObject.GetAttribute("Value"); }
+            catch { /* Report readback failure below. */ }
+        }
         if (actual is not Color actualColor || actualColor.ToArgb() != expected.ToArgb())
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal did not retain the requested button background mapping color. Expected ARGB: {expected.ToArgb()}; read-back: {(actual is Color color ? color.ToArgb().ToString(System.Globalization.CultureInfo.InvariantCulture) : actual?.ToString() ?? "null")}.");
