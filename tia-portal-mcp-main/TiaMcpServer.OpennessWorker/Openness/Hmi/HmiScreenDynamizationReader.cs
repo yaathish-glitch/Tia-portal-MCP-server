@@ -146,10 +146,29 @@ internal static class HmiScreenDynamizationReader
         result.ValuePropertyType = valueProperty?.PropertyType.AssemblyQualifiedName;
         result.ValueCanRead = valueProperty?.CanRead;
         result.ValueCanWrite = valueProperty?.CanWrite;
-        result.ValueSetterVisibility = Visibility(valueProperty?.GetSetMethod(nonPublic: true));
-        result.ValueReadStatus = valueProperty?.CanRead == true
-            ? "A public Value getter is exposed; the Value field contains the readback when available."
-            : "No public Value getter is exposed by the live runtime type.";
+        var valueSetter = valueProperty?.GetSetMethod(nonPublic: true);
+        result.ValueSetterVisibility = Visibility(valueSetter);
+        result.ValueSetterParameterType = valueSetter?.GetParameters().FirstOrDefault()?.ParameterType.AssemblyQualifiedName;
+        if (valueProperty?.CanRead != true)
+        {
+            result.ValueGetterReadStatus = "No public Value getter is exposed by the live runtime type.";
+        }
+        else
+        {
+            try
+            {
+                var currentValue = valueProperty.GetValue(entry);
+                result.ValueRuntimeType = currentValue?.GetType().AssemblyQualifiedName;
+                result.ValueGetterReadStatus = currentValue is null
+                    ? "The public Value getter returned null."
+                    : "The public Value getter returned a value; ValueRuntimeType identifies its runtime type.";
+            }
+            catch (Exception exception)
+            {
+                result.ValueGetterReadStatus = $"The public Value getter threw: {exception.GetBaseException().Message}";
+            }
+        }
+        result.ValueReadStatus = result.ValueGetterReadStatus;
         return result;
     }
 
