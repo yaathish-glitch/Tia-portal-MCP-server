@@ -1300,17 +1300,21 @@ public static class HmiScreenWriter
         VerifyMappingColor(onEntry, colorWhenOn);
     }
 
-    // Resolve interface properties first: Siemens engineering proxies can implement
-    // writable members explicitly, leaving the concrete runtime type apparently read-only.
+    // Prefer the concrete runtime property's setter. The proven PowerShell operation
+    // assigns MappingTableEntryBitmask.Value directly; selecting an arbitrary interface
+    // property first can route reflection through a different proxy implementation.
+    // Fall back to an explicitly implemented interface property only when the concrete
+    // runtime type does not expose a public writable property.
     private static PropertyInfo? ResolveMappingProperty(object target, string propertyName)
     {
         var runtimeType = target.GetType();
-        var interfaceProperty = runtimeType.GetInterfaces()
+        var classProperty = runtimeType.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+        if (classProperty?.CanRead == true && classProperty.CanWrite == true)
+            return classProperty;
+
+        return runtimeType.GetInterfaces()
             .Select(iface => iface.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public))
             .FirstOrDefault(property => property?.CanRead == true && property.CanWrite == true);
-        if (interfaceProperty is not null) return interfaceProperty;
-        var classProperty = runtimeType.GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
-        return classProperty?.CanRead == true && classProperty.CanWrite == true ? classProperty : null;
     }
 
     private static PropertyInfo? ResolveReadableMappingProperty(object target, string propertyName)
@@ -1407,7 +1411,17 @@ public static class HmiScreenWriter
             if (!supportsColorValue)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     $"Mapping-entry Value is declared as '{property.PropertyType.FullName}' and does not expose a current System.Drawing.Color value.");
-            property.SetValue(entry, color);
+            try
+            {
+                property.SetValue(entry, color);
+            }
+            catch (TargetInvocationException exception) when (exception.InnerException is not null)
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
+                    $"TIA Portal rejected the BackColor mapping Value setter on '{entry.GetType().FullName}' " +
+                    $"(selected property declared by '{property.DeclaringType?.FullName}', type '{property.PropertyType.FullName}'): " +
+                    $"{exception.InnerException.GetType().FullName}: {exception.InnerException.Message}");
+            }
             VerifyMappingColor(entry, color);
             return;
         }
