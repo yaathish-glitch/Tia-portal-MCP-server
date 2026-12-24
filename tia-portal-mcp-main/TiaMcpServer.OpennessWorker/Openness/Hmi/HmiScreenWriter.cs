@@ -1236,10 +1236,10 @@ public static class HmiScreenWriter
         var offEntry = entryList[0];
         var onEntry = entryList[1];
         SetAndVerifyMappingMember(offEntry, "Condition", 0UL);
-        SetAndVerifyMappingMember(offEntry, "Relevant", mask);
+        SetMappingMemberIfDifferent(offEntry, "Relevant", mask);
         SetAndVerifyMappingColor(offEntry, colorWhenOff);
         SetAndVerifyMappingMember(onEntry, "Condition", mask);
-        SetAndVerifyMappingMember(onEntry, "Relevant", mask);
+        SetMappingMemberIfDifferent(onEntry, "Relevant", mask);
         SetAndVerifyMappingColor(onEntry, colorWhenOn);
 
         VerifyMappingMember(offEntry, "Condition", 0UL);
@@ -1277,6 +1277,29 @@ public static class HmiScreenWriter
         // Only use members the loaded CLR/Openness type actually exposes.
         // IEngineeringObject in the installed V21 references has no GetAttributeInfos API.
         return ResolveReadableMappingProperty(target, propertyName)?.CanRead == true;
+    }
+
+    // Relevant is read-only in some V21 mapping-entry implementations. Preserve it
+    // when it already has the required mask; only attempt a setter when a change is needed.
+    private static void SetMappingMemberIfDifferent(object target, string propertyName, object value)
+    {
+        var property = ResolveReadableMappingProperty(target, propertyName);
+        if (property?.CanRead != true)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"The installed Openness API does not expose a readable mapping member '{propertyName}' on '{target.GetType().FullName}'.");
+
+        var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        var converted = targetType.IsInstanceOfType(value)
+            ? value
+            : Convert.ChangeType(value, targetType, System.Globalization.CultureInfo.InvariantCulture);
+        var current = property.GetValue(target);
+        if (Equals(current, converted))
+        {
+            VerifyMappingMember(target, propertyName, converted);
+            return;
+        }
+
+        SetAndVerifyMappingMember(target, propertyName, converted);
     }
 
     private static void SetAndVerifyMappingMember(object target, string propertyName, object value, bool requireEnum = false)
