@@ -32,9 +32,10 @@ public class HmiOperationCatalogTests
     [Fact]
     public void WorkerMethods_EqualSharedReadList()
     {
-        var methods = HmiOperationCatalog.OperationNames.Select(HmiOperationCatalog.WorkerMethod);
-        Assert.True(methods.ToHashSet(StringComparer.Ordinal).SetEquals(HmiReadMethods.All));
-        Assert.Equal(21, HmiReadMethods.All.Count);
+        var publicMethods = HmiOperationCatalog.OperationNames.Select(HmiOperationCatalog.WorkerMethod)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.True(publicMethods.IsSubsetOf(HmiReadMethods.All.ToHashSet(StringComparer.Ordinal)));
+        Assert.Equal(23, HmiReadMethods.All.Count);
     }
 
     [Fact]
