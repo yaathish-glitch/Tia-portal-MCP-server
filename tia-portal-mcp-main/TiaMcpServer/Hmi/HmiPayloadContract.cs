@@ -38,6 +38,7 @@ public static class HmiPayloadContract
         ["list_logs"] = typeof(HmiLogsInfo),
         ["list_screens"] = typeof(HmiScreenTreeInfo),
         ["list_screen_items"] = typeof(HmiScreenItemListInfo),
+        ["list_screen_item_dynamizations"] = typeof(HmiScreenItemDynamizationListInfo),
         ["list_faceplate_instances"] = typeof(HmiFaceplateInstanceListInfo),
         ["get_screen_navigation"] = typeof(HmiScreenNavigationInfo),
         ["validate"] = typeof(HmiValidationInfo),
