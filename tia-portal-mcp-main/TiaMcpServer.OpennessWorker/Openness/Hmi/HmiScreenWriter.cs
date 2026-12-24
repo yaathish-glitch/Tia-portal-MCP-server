@@ -1146,7 +1146,7 @@ public static class HmiScreenWriter
     }
 
     /// <summary>
-    /// Configures the native Unified button alternate-background-color tag animation.
+    /// Configures tag-based dynamization of the native Unified button background color (BackColor).
     /// This button-only path intentionally does not call or modify the I/O-field property writer.
     /// </summary>
     private static void BindButtonBackgroundDynamization(HmiSoftware software, HmiScreenItemBase item,
@@ -1161,8 +1161,6 @@ public static class HmiScreenWriter
         if (!string.Equals(dataType, "Bool", StringComparison.OrdinalIgnoreCase))
             throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
                 $"Button background single-bit dynamization requires a Bool HMI tag; '{request.TagName}' reports data type '{dataType ?? "unknown"}'.");
-        // The Unified UI exposes this as the button's alternative background color.
-        // Siemens Openness exposes the corresponding button property as AlternateBackgroundColor.
         const string propertyName = "BackColor";
         var colorOff = ColorTranslator.FromHtml(request.ColorWhenBitOff);
         var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
@@ -1186,7 +1184,7 @@ public static class HmiScreenWriter
 
         var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "Button alternate-background-color tag dynamization does not expose ValueConverter.");
+                "Button background-color tag dynamization does not expose ValueConverter.");
         var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Button background-color tag dynamization does not expose MappingTable.");
