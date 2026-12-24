@@ -1172,6 +1172,10 @@ public static class HmiScreenWriter
     private static void ConfigureButtonColorSingleBitMapping(HmiScreenItemBase item, string propertyName,
         int bitNumber, Color colorWhenOff, Color colorWhenOn)
     {
+        if (bitNumber < 0 || bitNumber > 63)
+            throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                "Single-bit button background dynamization requires a bit number from 0 through 63.");
+
         var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "HmiButton does not expose Unified dynamizations.");
@@ -1189,64 +1193,110 @@ public static class HmiScreenWriter
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "Button background-color tag dynamization does not expose MappingTable.");
 
+        var conditionTypeProperty = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public);
+        if (conditionTypeProperty?.CanRead != true || !conditionTypeProperty.PropertyType.IsEnum)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.ConditionType as a readable enum.");
+
         var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
             ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                 "The installed Openness API does not expose MappingTable.Entries.");
         var entryList = ((System.Collections.IEnumerable)entries).Cast<object>().ToList();
+        var mask = 1UL << bitNumber;
+        object offEntry;
+        object onEntry;
+
         if (entryList.Count == 0)
         {
+            // A newly-created tag dynamization has no rows yet. Create the native
+            // Singlebit structure once, then populate its two required conditions.
             SetAndVerifyMappingMember(mappingTable, "ConditionType", "Singlebit", requireEnum: true);
+
             var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
                 method.Name == "Create" && method.GetParameters().Length == 1
                 && method.GetParameters()[0].ParameterType.IsEnum
                 && method.GetParameters()[0].ParameterType.Name == "BitDynamizationType")
                 ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The installed Openness API does not expose MappingTable.Entries.Create(BitDynamizationType).");
+
             var bitType = create.GetParameters()[0].ParameterType;
             var singleBitName = Enum.GetNames(bitType).FirstOrDefault(name =>
                 string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
                 ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The installed Openness API does not expose BitDynamizationType.SingleBit.");
+
             var createdEntries = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) })
                 ?? throw new WorkerOperationException(WorkerFailureCategories.WorkerOperationFailed,
                     "TIA Portal returned no SingleBit mapping entries.");
-            entryList = [ GetIndexedEntry(createdEntries, 0), GetIndexedEntry(createdEntries, 1) ];
+
+            offEntry = GetIndexedEntry(createdEntries, 0);
+            onEntry = GetIndexedEntry(createdEntries, 1);
+
+            // These structural fields are initialized only for newly-created rows.
+            SetAndVerifyMappingMember(offEntry, "Condition", 0UL);
+            SetAndVerifyMappingMember(offEntry, "Relevant", mask);
+            SetAndVerifyMappingMember(onEntry, "Condition", mask);
+            SetAndVerifyMappingMember(onEntry, "Relevant", mask);
+        }
+        else
+        {
+            // Existing mapping tables are immutable except for their Value colours.
+            // Do not rewrite ConditionType, Condition, Relevant, or any other member.
+            if (!string.Equals(conditionTypeProperty.GetValue(mappingTable)?.ToString(),
+                    "Singlebit", StringComparison.OrdinalIgnoreCase))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Existing '{propertyName}' mapping is not Singlebit. It was left unchanged.");
+
+            if (entryList.Count != 2)
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"The existing button Singlebit mapping contains {entryList.Count} entries; exactly two are required. No rows were changed.");
+
+            var entryType = entryList[0].GetType();
+            if (entryList.Any(entry => entry.GetType() != entryType))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The existing mapping rows have different runtime types. They were left unchanged.");
+
+            foreach (var entry in entryList)
+            {
+                foreach (var member in new[] { "Condition", "Relevant", "Value" })
+                {
+                    if (!CanReadMappingMember(entry, member))
+                        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                            $"The existing mapping rows do not expose readable '{member}'. They were left unchanged.");
+                }
+            }
+
+            var matchingOff = entryList.Where(entry =>
+                Convert.ToUInt64(ResolveReadableMappingProperty(entry, "Condition")!.GetValue(entry),
+                    System.Globalization.CultureInfo.InvariantCulture) == 0UL).ToList();
+            var matchingOn = entryList.Where(entry =>
+                Convert.ToUInt64(ResolveReadableMappingProperty(entry, "Condition")!.GetValue(entry),
+                    System.Globalization.CultureInfo.InvariantCulture) == mask).ToList();
+
+            if (matchingOff.Count != 1 || matchingOn.Count != 1)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"Existing Singlebit entries do not contain exactly one Condition=0 and one Condition={mask}. No mapping members were changed.");
+
+            offEntry = matchingOff[0];
+            onEntry = matchingOn[0];
+
+            var offRelevant = Convert.ToUInt64(
+                ResolveReadableMappingProperty(offEntry, "Relevant")!.GetValue(offEntry),
+                System.Globalization.CultureInfo.InvariantCulture);
+            var onRelevant = Convert.ToUInt64(
+                ResolveReadableMappingProperty(onEntry, "Relevant")!.GetValue(onEntry),
+                System.Globalization.CultureInfo.InvariantCulture);
+
+            if (offRelevant != mask || onRelevant != mask)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "Existing Singlebit Relevant masks do not match the requested bit. Existing mapping members were left unchanged.");
         }
 
-        if (entryList.Count != 2)
-            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                $"The button SingleBit mapping contains {entryList.Count} entries; exactly two are required. " +
-                "No existing entries were deleted or replaced.");
-
-        // Existing rows are reused only when they have a consistent runtime type and
-        // expose the Condition/Relevant/Value contract needed by this SingleBit mapping.
-        // Do not infer a row subtype from an undocumented CLR class name. Incompatible rows are preserved.
-        var entryType = entryList[0].GetType();
-        if (entryList.Any(entry => entry.GetType() != entryType))
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The existing mapping rows have different runtime types. They were left unchanged; inspect the dynamization before retrying.");
-        foreach (var member in new[] { "Condition", "Relevant", "Value" })
-            if (!CanReadMappingMember(entryList[0], member) || !CanReadMappingMember(entryList[1], member))
-                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    $"The existing mapping rows ({entryType.FullName}) do not expose the required '{member}' member. " +
-                    "They were left unchanged; the helper will not repurpose unknown mapping-entry types.");
-
-        SetAndVerifyMappingMember(mappingTable, "ConditionType", "Singlebit", requireEnum: true);
-        var mask = 1UL << bitNumber;
-        var offEntry = entryList[0];
-        var onEntry = entryList[1];
-        SetAndVerifyMappingMember(offEntry, "Condition", 0UL);
-        SetMappingMemberIfDifferent(offEntry, "Relevant", mask);
+        // Match the proven PowerShell operation: update only MappingTableEntryBitmask.Value.
         SetAndVerifyMappingColor(offEntry, colorWhenOff);
-        SetAndVerifyMappingMember(onEntry, "Condition", mask);
-        SetMappingMemberIfDifferent(onEntry, "Relevant", mask);
         SetAndVerifyMappingColor(onEntry, colorWhenOn);
 
-        VerifyMappingMember(offEntry, "Condition", 0UL);
-        VerifyMappingMember(offEntry, "Relevant", mask);
         VerifyMappingColor(offEntry, colorWhenOff);
-        VerifyMappingMember(onEntry, "Condition", mask);
-        VerifyMappingMember(onEntry, "Relevant", mask);
         VerifyMappingColor(onEntry, colorWhenOn);
     }
 
