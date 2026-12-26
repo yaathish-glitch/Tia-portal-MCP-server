@@ -372,11 +372,13 @@ public static class HmiScreenWriter
 
             var offValue = offEntry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
             var onValue = onEntry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
-            if (offValue?.CanRead != true || offValue.CanWrite != true || offValue.PropertyType != typeof(Color) ||
-                onValue?.CanRead != true || onValue.CanWrite != true || onValue.PropertyType != typeof(Color))
+            if (offValue?.CanRead != true || offValue.CanWrite != true ||
+                onValue?.CanRead != true || onValue.CanWrite != true)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                    "Both existing mapping-entry Value properties must be readable and writable System.Drawing.Color values.");
+                    "Both existing mapping-entry Value properties must be readable and writable.");
 
+            // Siemens Openness may declare Value as System.Object while returning a Color
+            // instance at runtime. Validate the actual value, not PropertyInfo.PropertyType.
             if (offValue.GetValue(offEntry) is not Color originalOff || onValue.GetValue(onEntry) is not Color originalOn)
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "The existing OFF/ON mapping values are not System.Drawing.Color instances.");
