@@ -26,6 +26,7 @@ public static class HmiWriteDispatch
                 "hmi_create_screen" => HmiScreenWriter.CreateScreen(software, write),
                 "hmi_create_screen_item" => HmiScreenWriter.CreateItem(project, software, write),
                 "hmi_update_screen_item" => HmiScreenWriter.UpdateItem(project, software, write),
+                "hmi_update_button_singlebit_colors" => HmiScreenWriter.UpdateButtonSingleBitColors(software, write),
                 _ => throw new WorkerOperationException(WorkerFailureCategories.ValidationError, $"Unsupported HMI worker method '{method}'."),
             };
 
