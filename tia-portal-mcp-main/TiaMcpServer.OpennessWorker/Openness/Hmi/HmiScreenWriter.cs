@@ -1279,7 +1279,72 @@ public static class HmiScreenWriter
         var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
 
         BindTag(software, item, tag.Name, propertyName);
+        if (request.ValueOnly)
+        {
+            ConfigureButtonColorSingleBitMappingValuesOnly(item, propertyName, request.BitNumber, colorOff, colorOn);
+            return;
+        }
         ConfigureButtonColorSingleBitMapping(item, propertyName, request.BitNumber, colorOff, colorOn);
+    }
+
+    /// <summary>
+    /// Dedicated safe path: verify the existing Singlebit rows and update only their Value
+    /// properties. Condition and Relevant are read for row identification but are never written.
+    /// </summary>
+    private static void ConfigureButtonColorSingleBitMappingValuesOnly(HmiScreenItemBase item,
+        string propertyName, int bitNumber, Color colorWhenOff, Color colorWhenOn)
+    {
+        var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "HmiButton does not expose Unified dynamizations.");
+        var tagDynamization = ((System.Collections.IEnumerable)dynamizations).Cast<object>().FirstOrDefault(candidate =>
+            string.Equals(candidate.GetType().GetProperty("PropertyName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(candidate)?.ToString(),
+                propertyName, StringComparison.OrdinalIgnoreCase));
+        if (tagDynamization is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                $"TIA Portal did not create the button tag dynamization for '{propertyName}'.");
+        var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button BackColor tag dynamization does not expose ValueConverter.");
+        var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button BackColor tag dynamization does not expose MappingTable.");
+        var conditionProperty = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public);
+        var conditionType = conditionProperty?.GetValue(mappingTable)?.ToString();
+        if (!string.Equals(conditionType, "Singlebit", StringComparison.OrdinalIgnoreCase))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"The existing BackColor mapping is not Singlebit (ConditionType='{conditionType ?? "unavailable"}'). No mapping metadata was changed.");
+        var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.Entries.");
+        var rows = ((System.Collections.IEnumerable)entries).Cast<object>().ToArray();
+        if (rows.Length != 2)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"The existing Singlebit mapping has {rows.Length} rows; exactly two are required. No mapping metadata was changed.");
+        var mask = 1UL << bitNumber;
+        object? Read(object row, string name) =>
+            row.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)?.GetValue(row);
+        ulong AsUInt64(object? value, string name)
+        {
+            if (value is null)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"The existing Singlebit row does not expose readable {name} metadata.");
+            try { return Convert.ToUInt64(value, System.Globalization.CultureInfo.InvariantCulture); }
+            catch (Exception exception)
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"Could not interpret existing mapping {name}: {exception.Message}");
+            }
+        }
+        var offRows = rows.Where(row => AsUInt64(Read(row, "Condition"), "Condition") == 0UL
+            && AsUInt64(Read(row, "Relevant"), "Relevant") == mask).ToArray();
+        var onRows = rows.Where(row => AsUInt64(Read(row, "Condition"), "Condition") == mask
+            && AsUInt64(Read(row, "Relevant"), "Relevant") == mask).ToArray();
+        if (offRows.Length != 1 || onRows.Length != 1 || ReferenceEquals(offRows[0], onRows[0]))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"Could not uniquely identify OFF/ON rows for bit {bitNumber} from the existing Condition/Relevant values. No mapping metadata was changed.");
+        SetButtonColorMappingValue(offRows[0], colorWhenOff);
+        SetButtonColorMappingValue(onRows[0], colorWhenOn);
     }
 
     private static void ConfigureButtonColorSingleBitMapping(HmiScreenItemBase item, string propertyName,
