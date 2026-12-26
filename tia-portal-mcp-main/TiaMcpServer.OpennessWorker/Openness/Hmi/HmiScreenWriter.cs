@@ -387,9 +387,10 @@ public static class HmiScreenWriter
             {
                 offValue.SetValue(offEntry, requestedOff);
                 onValue.SetValue(onEntry, requestedOn);
-                var actualOff = offValue.GetValue(offEntry) as Color?;
-                var actualOn = onValue.GetValue(onEntry) as Color?;
-                if (actualOff?.ToArgb() != requestedOff.ToArgb() || actualOn?.ToArgb() != requestedOn.ToArgb())
+                if (offValue.GetValue(offEntry) is not Color actualOff ||
+                    onValue.GetValue(onEntry) is not Color actualOn ||
+                    actualOff.ToArgb() != requestedOff.ToArgb() ||
+                    actualOn.ToArgb() != requestedOn.ToArgb())
                     throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                         "TIA Portal did not retain both requested BackColor SingleBit mapping colors.");
             }
