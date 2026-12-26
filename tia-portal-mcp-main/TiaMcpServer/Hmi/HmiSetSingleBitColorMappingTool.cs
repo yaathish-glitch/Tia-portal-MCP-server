@@ -16,7 +16,7 @@ public sealed class HmiSetSingleBitColorMappingTool
 {
     [McpServerTool(Name = "set_singlebit_color_mapping", ReadOnly = false, Destructive = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(HmiGuardedWriteResponse))]
-    [Description("Configure the native BackColor Singlebit mapping on an existing WinCC Unified HMI button. Requires screenName, itemName, tagName (an existing Bool HMI tag), bitNumber (0-63), colorWhenBitOff and colorWhenBitOn (HTML colors such as #00FF00 and #FF0000). This dedicated tool routes through the existing guarded hmi_write pipeline and reads back the mapping through the existing Openness implementation. It does not save the project.")]
+    [Description("Update only the Value colors of an existing WinCC Unified HMI button BackColor Singlebit mapping. Requires screenName, itemName, tagName (an existing Bool HMI tag), bitNumber (0-63), colorWhenBitOff and colorWhenBitOn (HTML colors such as #00FF00 and #FF0000). The existing mapping must already contain exactly two Singlebit rows whose Condition and Relevant metadata identify OFF and ON for the selected bit. The tool reads those fields but never writes Condition, Relevant, AlternateValue, or any other mapping metadata; it writes and verifies only MappingTableEntryBitmask.Value. If the existing mapping cannot be identified unambiguously, it stops without changing mapping values. Uses the guarded hmi_write pipeline and does not save the project.")]
     public static Task<CallToolResult> SetSingleBitColorMapping(
         OpennessWorkerClient workerClient,
         WriteExecution execution,
