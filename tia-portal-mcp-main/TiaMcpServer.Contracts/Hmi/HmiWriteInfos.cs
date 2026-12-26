@@ -27,14 +27,6 @@ public sealed class HmiButtonEventInfo
     public bool OverwriteExistingScript { get; set; } = false;
 }
 
-public sealed class HmiButtonBackgroundDynamizationInfo
-{
-    public string TagName { get; set; } = string.Empty;
-    public int BitNumber { get; set; } = 0;
-    public string ColorWhenBitOff { get; set; } = string.Empty;
-    public string ColorWhenBitOn { get; set; } = string.Empty;
-}
-
 public sealed class HmiIoFieldPropertyChangeInfo
 {
     public string Property { get; set; } = string.Empty;
@@ -66,7 +58,6 @@ public sealed class HmiWriteRequestInfo
     public string? BackgroundColor { get; set; }
     /// <summary>Optional outline color for rectangle and ellipse/circle basic shapes.</summary>
     public string? BorderColor { get; set; }
-    public HmiButtonBackgroundDynamizationInfo? ButtonBackgroundDynamization { get; set; }
     public string? TagProperty { get; set; }
     public string? TagName { get; set; }
     public string? ButtonAction { get; set; }
