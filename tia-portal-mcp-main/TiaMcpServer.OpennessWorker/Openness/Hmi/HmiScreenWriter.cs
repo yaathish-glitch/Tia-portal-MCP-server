@@ -273,6 +273,152 @@ public static class HmiScreenWriter
         }
     }
 
+    /// <summary>
+    /// Changes only the Value fields of the two already-existing BackColor SingleBit mapping entries.
+    /// It deliberately does not create or reconfigure the dynamization or its mapping table.
+    /// </summary>
+    public static HmiWriteOutcomeInfo UpdateButtonSingleBitColors(HmiSoftware software, HmiWriteRequestInfo write)
+    {
+        var outcome = HmiWriteExecutionScope.StartOutcome(write.ItemName!);
+        try
+        {
+            var matches = HmiScreenReader.NamedScreenItems(software, write.ScreenName!)
+                .Where(x => string.Equals(
+                    HmiReadLog.Guard(() => ((HmiScreenItemBase)x.Item).Name, "A screen item name"),
+                    write.ItemName,
+                    StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToArray();
+            if (matches.Length == 0)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                    $"Button '{write.ItemName}' was not found on screen '{write.ScreenName}'.");
+            if (matches.Length > 1)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous,
+                    $"Several screen items are named '{write.ItemName}' on screen '{write.ScreenName}'.");
+
+            var item = (HmiScreenItemBase)matches[0].Item;
+            if (!IsItem(item, "HmiButton"))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"Screen item '{write.ItemName}' is '{item.GetType().Name}', not a Unified HMI button.");
+
+            HmiWriteExecutionScope.RecordTarget(HmiWriteExecutionTargetInfo.ScreenItem,
+                () => item.Name, write.ItemName, containerName: write.ScreenName);
+
+            var bitNumber = write.BitNumber ?? 0;
+            if (bitNumber is < 0 or > 63)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    "SingleBit bitNumber must be between 0 and 63.");
+            var bitMask = 1UL << bitNumber;
+
+            var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The existing button does not expose Unified dynamizations.");
+            var backColorMatches = ((System.Collections.IEnumerable)dynamizations).Cast<object>()
+                .Where(candidate => string.Equals(
+                    candidate.GetType().GetProperty("PropertyName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(candidate)?.ToString(),
+                    "BackColor", StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToArray();
+            if (backColorMatches.Length == 0)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetNotFound,
+                    "The button has no existing BackColor dynamization. No mapping was created.");
+            if (backColorMatches.Length > 1)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetAmbiguous,
+                    "The button has multiple BackColor dynamizations. No mapping was changed.");
+
+            var tagDynamization = backColorMatches[0];
+            if (!string.Equals(tagDynamization.GetType().Name, "TagDynamization", StringComparison.Ordinal))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    $"The existing BackColor dynamization is '{tagDynamization.GetType().Name}', not TagDynamization.");
+
+            var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The existing BackColor TagDynamization does not expose ValueConverter.");
+            var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The existing BackColor ValueConverter does not expose MappingTable.");
+
+            var conditionType = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable);
+            if (!string.Equals(conditionType?.ToString(), "Singlebit", StringComparison.OrdinalIgnoreCase))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"The existing BackColor mapping is '{conditionType}', not Singlebit. It was left unchanged.");
+
+            var entriesObject = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The existing BackColor MappingTable does not expose Entries.");
+            var entries = ((System.Collections.IEnumerable)entriesObject).Cast<object>().ToArray();
+            if (entries.Length != 2)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"The existing SingleBit mapping has {entries.Length} entries; exactly two are required. No entries were changed.");
+
+            ulong ReadUnsigned(object entry, string propertyName)
+            {
+                var property = entry.GetType().GetProperty(propertyName, BindingFlags.Instance | BindingFlags.Public);
+                if (property?.CanRead != true)
+                    throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                        $"The installed Openness API does not expose readable mapping-entry '{propertyName}'.");
+                return Convert.ToUInt64(property.GetValue(entry), System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            var offEntries = entries.Where(entry => ReadUnsigned(entry, "Condition") == 0UL).ToArray();
+            var onEntries = entries.Where(entry => ReadUnsigned(entry, "Condition") == bitMask).ToArray();
+            if (offEntries.Length != 1 || onEntries.Length != 1 || ReferenceEquals(offEntries[0], onEntries[0]))
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"The existing mapping does not contain exactly the expected OFF condition 0 and ON condition {bitMask} for bit {bitNumber}. No values were changed.");
+
+            var offEntry = offEntries[0];
+            var onEntry = onEntries[0];
+            if (ReadUnsigned(offEntry, "Relevant") != bitMask || ReadUnsigned(onEntry, "Relevant") != bitMask)
+                throw new WorkerOperationException(WorkerFailureCategories.ValidationError,
+                    $"The existing mapping Relevant masks do not match bit {bitNumber}. They were left unchanged.");
+
+            var offValue = offEntry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
+            var onValue = onEntry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
+            if (offValue?.CanRead != true || offValue.CanWrite != true || offValue.PropertyType != typeof(Color) ||
+                onValue?.CanRead != true || onValue.CanWrite != true || onValue.PropertyType != typeof(Color))
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "Both existing mapping-entry Value properties must be readable and writable System.Drawing.Color values.");
+
+            if (offValue.GetValue(offEntry) is not Color originalOff || onValue.GetValue(onEntry) is not Color originalOn)
+                throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "The existing OFF/ON mapping values are not System.Drawing.Color instances.");
+
+            var requestedOff = ColorTranslator.FromHtml(write.OffColor ?? "#FF0000");
+            var requestedOn = ColorTranslator.FromHtml(write.OnColor ?? "#00FF00");
+            try
+            {
+                offValue.SetValue(offEntry, requestedOff);
+                onValue.SetValue(onEntry, requestedOn);
+                var actualOff = offValue.GetValue(offEntry) as Color?;
+                var actualOn = onValue.GetValue(onEntry) as Color?;
+                if (actualOff?.ToArgb() != requestedOff.ToArgb() || actualOn?.ToArgb() != requestedOn.ToArgb())
+                    throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                        "TIA Portal did not retain both requested BackColor SingleBit mapping colors.");
+            }
+            catch
+            {
+                try
+                {
+                    offValue.SetValue(offEntry, originalOff);
+                    onValue.SetValue(onEntry, originalOn);
+                }
+                catch (Exception rollbackException)
+                {
+                    throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                        $"Color assignment failed and rollback of the original mapping values also failed: {rollbackException.Message}");
+                }
+                throw;
+            }
+
+            outcome.AppliedProperties.Add("BackColor.MappingTable.Entries[OFF].Value");
+            outcome.AppliedProperties.Add("BackColor.MappingTable.Entries[ON].Value");
+            HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
+            return outcome;
+        }
+        catch (Exception ex) when (ex is EngineeringException or WorkerOperationException)
+        {
+            throw Failure(ex, outcome);
+        }
+    }
+
     public static HmiWriteOutcomeInfo UpdateItem(ProjectBase project, HmiSoftware software, HmiWriteRequestInfo write)
     {
         var outcome = HmiWriteExecutionScope.StartOutcome(write.ItemName!);
