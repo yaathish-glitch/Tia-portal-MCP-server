@@ -16,6 +16,6 @@ public static class HmiWriteMethods
         "hmi_create_screen",
         "hmi_create_screen_item",
         "hmi_update_screen_item",
-    "hmi_update_button_singlebit_colors",
+        "hmi_update_button_singlebit_colors",
     });
 }
