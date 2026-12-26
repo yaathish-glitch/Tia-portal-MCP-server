@@ -41,7 +41,8 @@ public sealed class HmiSetSingleBitColorMappingTool
                 TagName = tagName,
                 BitNumber = bitNumber,
                 ColorWhenBitOff = colorWhenBitOff,
-                ColorWhenBitOn = colorWhenBitOn
+                ColorWhenBitOn = colorWhenBitOn,
+                ValueOnly = true
             }
         };
 
