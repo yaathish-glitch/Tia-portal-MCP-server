@@ -383,6 +383,8 @@ public static class HmiScreenWriter
 
             var requestedOff = ColorTranslator.FromHtml(write.OffColor ?? "#FF0000");
             var requestedOn = ColorTranslator.FromHtml(write.OnColor ?? "#00FF00");
+            outcome.FailedProperty = "BackColor SingleBit mapping Values";
+            HmiWriteExecutionScope.MarkPossible();
             try
             {
                 offValue.SetValue(offEntry, requestedOff);
@@ -411,6 +413,7 @@ public static class HmiScreenWriter
 
             outcome.AppliedProperties.Add("BackColor.MappingTable.Entries[OFF].Value");
             outcome.AppliedProperties.Add("BackColor.MappingTable.Entries[ON].Value");
+            outcome.FailedProperty = null;
             HmiWriteExecutionScope.ObserveResultingName(() => item.Name);
             return outcome;
         }
