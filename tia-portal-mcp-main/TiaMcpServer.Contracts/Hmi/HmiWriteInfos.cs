@@ -24,9 +24,16 @@ public sealed class HmiButtonEventInfo
 
 public sealed class HmiButtonBackgroundDynamizationInfo
 {
+    [Description("Existing internal or PLC-backed HMI Bool tag to bind to the button's BackColor dynamization. Do not put this in ioFieldProperties.")]
     public string TagName { get; set; } = string.Empty;
+
+    [Description("Zero-based bit index used by the Singlebit mapping. Defaults to 0.")]
     public int BitNumber { get; set; } = 0;
+
+    [Description("Color assigned to BackColor when the selected tag bit is 0. Supply a color string such as #FF0000; this is not a Boolean.")]
     public string ColorWhenBitOff { get; set; } = string.Empty;
+
+    [Description("Color assigned to BackColor when the selected tag bit is 1. Supply a color string such as #00FF00; this is not a Boolean.")]
     public string ColorWhenBitOn { get; set; } = string.Empty;
 }
 
