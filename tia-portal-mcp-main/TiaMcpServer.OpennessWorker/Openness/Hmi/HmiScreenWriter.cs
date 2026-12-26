@@ -1345,11 +1345,74 @@ public static class HmiScreenWriter
         var offEntry = entryList[0];
         var onEntry = entryList[1];
         SetMappingEntryValue(offEntry, "Condition", 0UL);
-        SetMappingEntryValue(offEntry, "Relevant", mask);
+        SetButtonMappingEntryRelevant(offEntry, mask);
         SetButtonColorMappingValue(offEntry, colorWhenOff);
         SetMappingEntryValue(onEntry, "Condition", mask);
-        SetMappingEntryValue(onEntry, "Relevant", mask);
+        SetButtonMappingEntryRelevant(onEntry, mask);
         SetButtonColorMappingValue(onEntry, colorWhenOn);
+    }
+
+    /// <summary>
+    /// Writes the Relevant mask for the button-only color mapping. In the V21 Openness
+    /// surface this member may be exposed as an engineering attribute rather than a
+    /// public CLR setter, so use IEngineeringObject first and verify the stored value.
+    /// This helper is deliberately separate from SetMappingEntryValue: the existing
+    /// I/O-field SingleBit mapping implementation must remain unchanged.
+    /// </summary>
+    private static void SetButtonMappingEntryRelevant(object entry, ulong mask)
+    {
+        Exception? engineeringWriteError = null;
+        if (entry is IEngineeringObject engineeringEntry)
+        {
+            try
+            {
+                engineeringEntry.SetAttribute("Relevant", mask);
+                var storedValue = engineeringEntry.GetAttribute("Relevant");
+                if (storedValue is not null &&
+                    Convert.ToUInt64(storedValue, System.Globalization.CultureInfo.InvariantCulture) == mask)
+                    return;
+
+                engineeringWriteError = new InvalidOperationException(
+                    $"TIA Portal read back Relevant='{storedValue ?? "null"}' after writing mask '{mask}'.");
+            }
+            catch (Exception exception)
+            {
+                engineeringWriteError = exception;
+            }
+        }
+
+        // Retain compatibility with Openness versions that expose Relevant as a
+        // normal writable CLR property instead of an engineering attribute.
+        var property = entry.GetType().GetProperty("Relevant", BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite == true)
+        {
+            try
+            {
+                var targetType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+                var converted = Convert.ChangeType(mask, targetType, System.Globalization.CultureInfo.InvariantCulture);
+                property.SetValue(entry, converted);
+                var storedValue = property.GetValue(entry);
+                if (storedValue is not null &&
+                    Convert.ToUInt64(storedValue, System.Globalization.CultureInfo.InvariantCulture) == mask)
+                    return;
+
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"TIA Portal did not retain the button mapping Relevant mask. Requested: {mask}; read-back: {storedValue ?? "null"}.");
+            }
+            catch (WorkerOperationException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"TIA Portal rejected the button mapping Relevant mask '{mask}' through the CLR property: {exception.Message}");
+            }
+        }
+
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            "The installed Openness API does not expose Relevant as a writable CLR property or a writable engineering attribute for the button color mapping." +
+            (engineeringWriteError is null ? string.Empty : $" Engineering-attribute attempt: {engineeringWriteError.Message}"));
     }
 
     private static void SetButtonColorMappingValue(object entry, Color color)
