@@ -35,6 +35,9 @@ public sealed class HmiButtonBackgroundDynamizationInfo
 
     [Description("Color assigned to BackColor when the selected tag bit is 1. Supply a color string such as #00FF00; this is not a Boolean.")]
     public string ColorWhenBitOn { get; set; } = string.Empty;
+
+    [Description("Internal routing flag for the dedicated value-only tool. When true, the worker must not modify Condition, Relevant, or any other mapping-entry property.")]
+    public bool ValueOnly { get; set; } = false;
 }
 
 public sealed class HmiIoFieldPropertyChangeInfo
