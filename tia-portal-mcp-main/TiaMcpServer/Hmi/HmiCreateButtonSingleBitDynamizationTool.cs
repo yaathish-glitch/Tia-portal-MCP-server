@@ -13,7 +13,7 @@ namespace TiaMcpServer.Hmi;
 [McpServerToolType]
 public sealed class HmiCreateButtonSingleBitDynamizationTool
 {
-    [McpServerTool(Name = "hmi_create_button_singlebit_color_dynamization", ReadOnly = false,
+    [McpServerTool(Name = "create_singlebit_color_mapping", ReadOnly = false,
         Destructive = true, OpenWorld = false, UseStructuredContent = true,
         OutputSchemaType = typeof(HmiGuardedWriteResponse))]
     [Description("Create or initialize a native WinCC Unified HmiButton BackColor SingleBit color dynamization on an existing button. Resolves an existing Bool HMI tag, binds it to BackColor, sets MappingTable.ConditionType to Singlebit, creates the native BitDynamizationType.SingleBit entries when the table is empty, and assigns OFF/ON bit conditions and colors. If the mapping already contains exactly two rows, those rows are configured; incompatible row counts are rejected. This targets the button's primary BackColor property, not AlternateBackColor. It uses the existing guarded HMI write pipeline and does not save the project.")]
