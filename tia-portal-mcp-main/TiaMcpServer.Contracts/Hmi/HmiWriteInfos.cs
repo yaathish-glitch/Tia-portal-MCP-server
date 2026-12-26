@@ -19,10 +19,6 @@ public sealed class HmiButtonEventInfo
     public string? TagName { get; set; }
     /// <summary>Zero-based bit index for InvertBitInTag.</summary>
     public int? BitNumber { get; set; }
-    /// <summary>Hex color assigned to the existing BackColor SingleBit OFF entry.</summary>
-    public string? OffColor { get; set; }
-    /// <summary>Hex color assigned to the existing BackColor SingleBit ON entry.</summary>
-    public string? OnColor { get; set; }
     /// <summary>Legacy native function value. Not used for JavaScript handlers.</summary>
     [Description("Not used for JavaScript handlers. Supply all JavaScript logic in Script instead.")]
     public System.Text.Json.JsonElement? Value { get; set; }
@@ -83,6 +79,10 @@ public sealed class HmiWriteRequestInfo
     public List<HmiText>? EventText { get; set; }
     public List<HmiText>? InfoText { get; set; }
     public int? BitNumber { get; set; }
+    /// <summary>Hex color assigned to the existing BackColor SingleBit OFF entry.</summary>
+    public string? OffColor { get; set; }
+    /// <summary>Hex color assigned to the existing BackColor SingleBit ON entry.</summary>
+    public string? OnColor { get; set; }
     public int? Priority { get; set; }
     public int? ConditionValueInt32 { get; set; }
     public double? ConditionValueDouble { get; set; }
