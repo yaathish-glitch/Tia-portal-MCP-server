@@ -59,18 +59,25 @@ public static class HmiScreenWriter
             }
 
             // Some Siemens releases move Unified screen-item CLR types between namespaces.
-            // Resolve only the requested button fallback by its exact class name and ensure
-            // it is an HMI screen item before passing it to Create<T>().
-            if (itemType == "button")
+            // Resolve the requested native item by its exact CLR class name, but only when
+            // the discovered type is assignable to HmiScreenItemBase. In particular, this
+            // searches for HmiText without substituting HmiTextBox (a different widget).
+            var fallbackTypeName = itemType switch
             {
-                var buttonType = assemblies
+                "button" => "HmiButton",
+                "text" => "HmiText",
+                _ => null
+            };
+            if (fallbackTypeName is not null)
+            {
+                var fallbackType = assemblies
                     .Where(assembly => assembly.GetName().Name?.StartsWith(
                         "Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
                     .SelectMany(GetLoadableTypes)
-                    .FirstOrDefault(type => type.Name == "HmiButton"
+                    .FirstOrDefault(type => string.Equals(type.Name, fallbackTypeName, StringComparison.Ordinal)
                         && typeof(HmiScreenItemBase).IsAssignableFrom(type));
-                if (buttonType is not null)
-                    return buttonType;
+                if (fallbackType is not null)
+                    return fallbackType;
             }
 
             return null;
@@ -151,13 +158,23 @@ public static class HmiScreenWriter
         }
 
         var searched = string.Join("; ", directories);
-        var loaded = string.Join(", ", AppDomain.CurrentDomain.GetAssemblies()
+        var siemensAssemblies = AppDomain.CurrentDomain.GetAssemblies()
             .Where(assembly => assembly.GetName().Name?.StartsWith("Siemens.Engineering", StringComparison.OrdinalIgnoreCase) == true)
+            .ToArray();
+        var loaded = string.Join(", ", siemensAssemblies
             .Select(assembly => assembly.GetName().Name)
             .Distinct(StringComparer.OrdinalIgnoreCase));
+        var relatedTypes = itemType == "text"
+            ? string.Join(", ", siemensAssemblies
+                .SelectMany(GetLoadableTypes)
+                .Where(type => type.Name.IndexOf("HmiText", StringComparison.OrdinalIgnoreCase) >= 0)
+                .Select(type => $"{type.FullName} (screen-item: {typeof(HmiScreenItemBase).IsAssignableFrom(type)})")
+                .Distinct(StringComparer.Ordinal))
+            : null;
         throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
             $"TIA Portal does not expose screen item type '{itemType}'. Tried: {string.Join(", ", candidateNames)}. " +
-            $"Searched Openness assembly directories: {searched}. Loaded Siemens assemblies: {loaded}.");
+            $"Searched Openness assembly directories: {searched}. Loaded Siemens assemblies: {loaded}. " +
+            (itemType == "text" ? $"Related HmiText CLR types: {(string.IsNullOrEmpty(relatedTypes) ? "<none found>" : relatedTypes)}." : string.Empty));
     }
 
     public static HmiWriteOutcomeInfo CreateScreen(HmiSoftware software, HmiWriteRequestInfo write)
