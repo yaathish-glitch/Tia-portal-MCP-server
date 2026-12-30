@@ -75,6 +75,9 @@ public static class McpToolRegistration
             [typeof(Hmi.HmiCreateButtonSingleBitDynamizationTool)] = builder => builder.WithGuardedWriteTools(typeof(Hmi.HmiCreateButtonSingleBitDynamizationTool),
                 (services, _, error) => WriteRejection(new Hmi.HmiWriteDomain(Client(services)), error),
                 closeNestedSchemas: true),
+            [typeof(Hmi.HmiSetSingleBitColorMappingTool)] = builder => builder.WithGuardedWriteTools(typeof(Hmi.HmiSetSingleBitColorMappingTool),
+                (services, _, error) => WriteRejection(new Hmi.HmiWriteDomain(Client(services)), error),
+                closeNestedSchemas: true),
             [typeof(Vci.VciWriteTools)] = builder => builder.WithGuardedWriteTools(typeof(Vci.VciWriteTools),
                 (services, _, error) => WriteRejection(new Vci.VciWriteDomain(Client(services),
                     services.GetRequiredService<Vci.VciBreadcrumbLocation>()), error),
@@ -97,7 +100,7 @@ public static class McpToolRegistration
         if (OperationPolicyCatalog.IsCapabilityAllowed(mode, OperationCapability.Compile))
             builder.WithProductionTools(typeof(ProjectEngineeringTools));
         if (OperationPolicyCatalog.IsCapabilityAllowed(mode, OperationCapability.ProjectMutation))
-            foreach (var type in new[] { typeof(NetworkWriteTools), typeof(PlcWriteTools), typeof(Hmi.HmiWriteTools), typeof(Hmi.HmiCreateTextTool), typeof(Hmi.HmiSetTextStyleTool), typeof(Hmi.HmiCreateButtonSingleBitDynamizationTool), typeof(Vci.VciWriteTools), typeof(Library.LibraryWriteTools) })
+            foreach (var type in new[] { typeof(NetworkWriteTools), typeof(PlcWriteTools), typeof(Hmi.HmiWriteTools), typeof(Hmi.HmiCreateTextTool), typeof(Hmi.HmiSetTextStyleTool), typeof(Hmi.HmiCreateButtonSingleBitDynamizationTool), typeof(Hmi.HmiSetSingleBitColorMappingTool), typeof(Vci.VciWriteTools), typeof(Library.LibraryWriteTools) })
                 builder.WithProductionTools(type);
         if (OperationPolicyCatalog.IsCapabilityAllowed(mode, OperationCapability.ProjectLifecycle))
             builder.WithProductionTools(typeof(ProjectWriteTools));
