@@ -159,7 +159,7 @@ public class McpToolSchemaTests
     /// absent.
     /// </summary>
     [Fact]
-    public void McpToolSurface_ExposesExactlyTwentyFiveApprovedTools()
+    public void McpToolSurface_ExposesExactlyTwentySevenApprovedTools()
     {
         var toolTypes = typeof(ProjectWriteTools).Assembly
             .GetTypes()
