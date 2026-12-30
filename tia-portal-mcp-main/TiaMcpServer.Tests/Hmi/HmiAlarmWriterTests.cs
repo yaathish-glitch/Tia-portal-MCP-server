@@ -24,7 +24,7 @@ public class HmiAlarmWriterTests
         Assert.Equal(new[] { "RaisedStateTag", "RaisedStateTagBitNumber", "TriggerMode", "AlarmClass", "Priority" }, alarm.Writes);
         Assert.Equal("Trigger", alarm.RaisedStateTag); Assert.Equal(3u, alarm.RaisedStateTagBitNumber);
         Assert.Equal("OnFallingEdge", alarm.TriggerMode.ToString()); Assert.Equal("Warning", alarm.AlarmClass); Assert.Equal((byte)255, alarm.Priority);
-        Assert.Equal("Event", alarm.EventText.Items.Single().Text); Assert.Equal("Info", alarm.InfoText.Items.Single().Text);
+        Assert.Equal("<body><p>Event</p></body>", alarm.EventText.Items.Single().Text); Assert.Equal("Info", alarm.InfoText.Items.Single().Text);
     }
     [Theory] [InlineData(true)] [InlineData(false)]
     public void CreateAnalog_SetsTriggerBeforeConditionValue_AndRetainsNumericType(bool integral)
@@ -40,7 +40,7 @@ public class HmiAlarmWriterTests
         Assert.Equal(new[] { "RaisedStateTag", "Condition", "ConditionValue", "AlarmClass", "Priority" }, alarm.Writes);
         if (integral) Assert.Equal(50, Assert.IsType<int>(alarm.ConditionValue)); else Assert.Equal(50.5, Assert.IsType<double>(alarm.ConditionValue));
         Assert.Equal("UpperLimit", alarm.Condition.ToString()); Assert.Equal("Trigger", alarm.RaisedStateTag);
-        Assert.Equal("Event", alarm.EventText.Items.Single().Text); Assert.Equal("Info", alarm.InfoText.Items.Single().Text);
+        Assert.Equal("<body><p>Event</p></body>", alarm.EventText.Items.Single().Text); Assert.Equal("Info", alarm.InfoText.Items.Single().Text);
     }
     [Theory] [InlineData("discrete")] [InlineData("analog")]
     public void UpdateAlarm_RenamesFirst_AndStopsAtFailure(string kind)
@@ -156,7 +156,7 @@ public class HmiAlarmWriterTests
                 ? (Siemens.Engineering.HmiUnified.HmiAlarm.HmiAlarmCommon.AlarmBase)software.DiscreteAlarms.Find("Alarm")!
                 : software.AnalogAlarms.Find("Alarm")!;
             Assert.Equal("Trigger", alarm.RaisedStateTag);
-            Assert.Equal("Applied", alarm.EventText.Items.Single().Text);
+            Assert.Equal("<body><p>Applied</p></body>", alarm.EventText.Items.Single().Text);
         }
         else { Assert.Empty(software.DiscreteAlarms.Items); Assert.Empty(software.AnalogAlarms.Items); }
     }
