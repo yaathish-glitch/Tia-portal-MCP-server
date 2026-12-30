@@ -4,6 +4,7 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using TiaMcpServer.Worker;
 using TiaMcpServer.Contracts.Hmi;
+using TiaMcpServer.Json;
 
 namespace TiaMcpServer.Hmi;
 
@@ -24,21 +25,11 @@ public sealed class SiVarcDiagnosticTools
         if (!result.Success)
         {
             var failure = new { tool = "hmi_diagnose_sivarc_api", success = false, category = result.FailureCategory, error = result.Error };
-            return new CallToolResult
-            {
-                IsError = true,
-                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
-                StructuredContent = JsonSerializer.SerializeToElement(failure)
-            };
+            return StructuredResult(failure, isError: true);
         }
 
         var payload = JsonSerializer.Deserialize<JsonElement>(result.Payload ?? "{}");
-        return new CallToolResult
-        {
-            IsError = false,
-            Content = [new TextContentBlock { Text = payload.GetRawText() }],
-            StructuredContent = payload
-        };
+        return StructuredResult(payload, isError: false);
     }
 
     [McpServerTool(Name = "hmi_inspect_unified_event_api", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
@@ -61,21 +52,11 @@ public sealed class SiVarcDiagnosticTools
                 error = result.Error,
                 projectWasModified = false
             };
-            return new CallToolResult
-            {
-                IsError = true,
-                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
-                StructuredContent = JsonSerializer.SerializeToElement(failure)
-            };
+            return StructuredResult(failure, isError: true);
         }
 
         var payload = JsonSerializer.Deserialize<JsonElement>(result.Payload ?? "{}");
-        return new CallToolResult
-        {
-            IsError = false,
-            Content = [new TextContentBlock { Text = payload.GetRawText() }],
-            StructuredContent = payload
-        };
+        return StructuredResult(payload, isError: false);
     }
 
     [McpServerTool(Name = "hmi_inspect_screen_item", ReadOnly = true, Destructive = false, OpenWorld = false, UseStructuredContent = true)]
@@ -108,42 +89,33 @@ public sealed class SiVarcDiagnosticTools
                 error = result.Error,
                 projectWasModified = false
             };
-            return new CallToolResult
-            {
-                IsError = true,
-                Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
-                StructuredContent = JsonSerializer.SerializeToElement(failure)
-            };
+            return StructuredResult(failure, isError: true);
         }
 
         var payload = JsonSerializer.Deserialize<JsonElement>(result.Payload ?? "{}");
-        return new CallToolResult
-        {
-            IsError = false,
-            Content = [new TextContentBlock { Text = payload.GetRawText() }],
-            StructuredContent = payload
-        };
+        return StructuredResult(payload, isError: false);
     }
 
     private static CallToolResult InspectionError(string message)
     {
         var failure = new { tool = "hmi_inspect_screen_item", success = false, category = "validation_error", error = message, projectWasModified = false };
-        return new CallToolResult
-        {
-            IsError = true,
-            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
-            StructuredContent = JsonSerializer.SerializeToElement(failure)
-        };
+        return StructuredResult(failure, isError: true);
     }
 
     internal static CallToolResult Error(string message)
     {
         var failure = new { tool = "hmi_diagnose_sivarc_api", success = false, category = "validation_error", error = message };
+        return StructuredResult(failure, isError: true);
+    }
+
+    private static CallToolResult StructuredResult<T>(T payload, bool isError)
+    {
+        var text = CanonicalJson.Serialize(payload);
         return new CallToolResult
         {
-            IsError = true,
-            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(failure) }],
-            StructuredContent = JsonSerializer.SerializeToElement(failure)
+            IsError = isError,
+            Content = [new TextContentBlock { Text = text }],
+            StructuredContent = CanonicalJson.ToElement(payload)
         };
     }
 }
