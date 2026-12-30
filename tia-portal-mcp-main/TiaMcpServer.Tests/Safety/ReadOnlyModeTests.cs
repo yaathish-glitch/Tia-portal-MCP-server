@@ -33,7 +33,7 @@ public class ReadOnlyModeTests
         var actual = OperationPolicyCatalog.AllOperationNames
             .Where(n => n.StartsWith("hmi_", StringComparison.Ordinal))
             .ToHashSet(StringComparer.Ordinal);
-        Assert.Equal(31, expected.Count);
+        Assert.Equal(32, expected.Count);
         Assert.True(expected.SetEquals(actual));
         foreach (var op in TiaMcpServer.Hmi.HmiWriteCatalog.OperationNames)
             Assert.Equal(OperationCapability.ProjectMutation,
@@ -613,7 +613,8 @@ public class ReadOnlyModeTests
             new[]
             {
                 "archive_project", "bind_project", "browse_project_tree", "close_project",
-                "compile_check", "create_project", "get_project_status", "hmi_read", "hmi_write",
+                "compile_check", "create_project", "create_singlebit_color_mapping", "get_project_status",
+                "hmi_create_text", "hmi_read", "hmi_set_text_style", "hmi_write",
                 "library_read", "library_write", "network_read", "network_write", "open_project", "plc_read", "plc_write", "read_cross_references",
                 "save_project", "save_project_as", "vci_read", "vci_write"
             },
