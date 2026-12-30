@@ -195,7 +195,7 @@ public sealed class StrictArgumentsToolTests
     }
 
     [Fact]
-    public async Task ProductionSchema_AdvertisesTheTwoFormsOnAllElevenWriteToolsOnly()
+    public async Task ProductionSchema_AdvertisesTheTwoFormsOnAllFourteenWriteToolsOnly()
     {
         var invocation = new PreviewInvocationFixture();
         await using var harness = await McpProtocolTestHarness.StartAsync(McpAccessMode.Full, builder =>
@@ -210,8 +210,9 @@ public sealed class StrictArgumentsToolTests
             .OrderBy(tool => tool.Name, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(new[] { "archive_project", "close_project", "create_project", "hmi_write", "library_write",
-            "network_write", "open_project", "plc_write", "save_project", "save_project_as", "vci_write" },
+        Assert.Equal(new[] { "archive_project", "close_project", "create_project", "create_singlebit_color_mapping",
+            "hmi_create_text", "hmi_set_text_style", "hmi_write", "library_write", "network_write",
+            "open_project", "plc_write", "save_project", "save_project_as", "vci_write" },
             exposed.Select(tool => tool.Name));
         foreach (var tool in exposed)
         {
