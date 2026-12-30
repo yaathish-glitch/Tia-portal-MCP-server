@@ -1278,8 +1278,113 @@ public static class HmiScreenWriter
         var colorOff = ColorTranslator.FromHtml(request.ColorWhenBitOff);
         var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
 
+        if (request.InitializeMapping)
+        {
+            // This dedicated path is create-only. Do not reuse or overwrite an existing
+            // BackColor dynamization; the legacy hmi_write path remains unchanged.
+            var existingDynamizations = item.GetType()
+                .GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+                as System.Collections.IEnumerable
+                ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                    "HmiButton does not expose Unified dynamizations.");
+
+            if (existingDynamizations.Cast<object>().Any(candidate =>
+                string.Equals(
+                    candidate.GetType().GetProperty("PropertyName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(candidate)?.ToString(),
+                    propertyName, StringComparison.OrdinalIgnoreCase)))
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    "A BackColor dynamization already exists. The create-only tool will not overwrite it; use the existing update tool for an existing mapping.");
+
+            BindTag(software, item, tag.Name, propertyName);
+            CreateButtonColorSingleBitMapping(item, propertyName, request.BitNumber, colorOff, colorOn);
+            return;
+        }
+
+        // Preserve the established hmi_write behavior for existing callers.
         BindTag(software, item, tag.Name, propertyName);
         ConfigureButtonColorSingleBitMapping(item, propertyName, request.BitNumber, colorOff, colorOn);
+    }
+
+    /// <summary>
+    /// Creates a fresh BackColor Singlebit mapping. Siemens V21 documents that assigning
+    /// Condition automatically sets Relevant; therefore Relevant is read back and verified,
+    /// never written through a setter that may not be exposed by the loaded Openness API.
+    /// </summary>
+    private static void CreateButtonColorSingleBitMapping(HmiScreenItemBase item, string propertyName,
+        int bitNumber, Color colorWhenOff, Color colorWhenOn)
+    {
+        var dynamizations = item.GetType().GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "HmiButton does not expose Unified dynamizations.");
+        var tagDynamization = ((System.Collections.IEnumerable)dynamizations).Cast<object>().FirstOrDefault(candidate =>
+            string.Equals(candidate.GetType().GetProperty("PropertyName", BindingFlags.Instance | BindingFlags.Public)?.GetValue(candidate)?.ToString(),
+                propertyName, StringComparison.OrdinalIgnoreCase));
+        if (tagDynamization is null)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                $"TIA Portal did not create the button tag dynamization for '{propertyName}'.");
+
+        var converter = tagDynamization.GetType().GetProperty("ValueConverter", BindingFlags.Instance | BindingFlags.Public)?.GetValue(tagDynamization)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button BackColor tag dynamization does not expose ValueConverter.");
+        var mappingTable = converter.GetType().GetProperty("MappingTable", BindingFlags.Instance | BindingFlags.Public)?.GetValue(converter)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "Button BackColor tag dynamization does not expose MappingTable.");
+
+        var conditionProperty = mappingTable.GetType().GetProperty("ConditionType", BindingFlags.Instance | BindingFlags.Public);
+        if (conditionProperty?.CanWrite != true || !conditionProperty.PropertyType.IsEnum)
+            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose a writable MappingTable.ConditionType enum.");
+        var conditionName = Enum.GetNames(conditionProperty.PropertyType)
+            .FirstOrDefault(name => string.Equals(name, "Singlebit", StringComparison.OrdinalIgnoreCase))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose ConditionType.Singlebit.");
+        conditionProperty.SetValue(mappingTable, Enum.Parse(conditionProperty.PropertyType, conditionName));
+
+        var entries = mappingTable.GetType().GetProperty("Entries", BindingFlags.Instance | BindingFlags.Public)?.GetValue(mappingTable)
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.Entries.");
+        if (((System.Collections.IEnumerable)entries).Cast<object>().Any())
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                "The new BackColor mapping unexpectedly contains entries; refusing to alter a non-empty mapping.");
+
+        var create = entries.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public).FirstOrDefault(method =>
+            method.Name == "Create" && method.GetParameters().Length == 1
+            && method.GetParameters()[0].ParameterType.IsEnum
+            && method.GetParameters()[0].ParameterType.Name == "BitDynamizationType")
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose MappingTable.Entries.Create(BitDynamizationType).");
+        var bitType = create.GetParameters()[0].ParameterType;
+        var singleBitName = Enum.GetNames(bitType).FirstOrDefault(name =>
+            string.Equals(name, "SingleBit", StringComparison.OrdinalIgnoreCase))
+            ?? throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+                "The installed Openness API does not expose BitDynamizationType.SingleBit.");
+
+        _ = create.Invoke(entries, new[] { Enum.Parse(bitType, singleBitName) });
+        var entryList = ((System.Collections.IEnumerable)entries).Cast<object>().ToList();
+        if (entryList.Count != 2)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal created {entryList.Count} SingleBit mapping entries; exactly two are required.");
+
+        var mask = 1UL << bitNumber;
+        ConfigureNewSingleBitColorEntry(entryList[0], 0UL, mask, colorWhenOff, "OFF");
+        ConfigureNewSingleBitColorEntry(entryList[1], mask, mask, colorWhenOn, "ON");
+    }
+
+    private static void ConfigureNewSingleBitColorEntry(object entry, ulong condition, ulong expectedRelevant,
+        Color color, string stateName)
+    {
+        SetMappingEntryValue(entry, "Condition", condition);
+
+        var conditionReadBack = entry.GetType().GetProperty("Condition", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+        var relevantReadBack = entry.GetType().GetProperty("Relevant", BindingFlags.Instance | BindingFlags.Public)?.GetValue(entry);
+        if (conditionReadBack is null || Convert.ToUInt64(conditionReadBack, System.Globalization.CultureInfo.InvariantCulture) != condition)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not retain the {stateName} SingleBit condition.");
+        if (relevantReadBack is null || Convert.ToUInt64(relevantReadBack, System.Globalization.CultureInfo.InvariantCulture) != expectedRelevant)
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal did not derive the expected Relevant mask for the {stateName} SingleBit row. Expected {expectedRelevant}; read back {relevantReadBack ?? "null"}.");
+
+        SetButtonColorMappingValue(entry, color);
     }
 
     private static void ConfigureButtonColorSingleBitMapping(HmiScreenItemBase item, string propertyName,
