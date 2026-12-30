@@ -11,6 +11,9 @@ public class WriteToolMcpAnnotationProtocolTests
         "bind_project",
         "browse_project_tree",
         "get_project_status",
+        "hmi_diagnose_sivarc_api",
+        "hmi_inspect_screen_item",
+        "hmi_inspect_unified_event_api",
         "hmi_read",
         "library_read",
         "network_read",
@@ -26,8 +29,14 @@ public class WriteToolMcpAnnotationProtocolTests
         "close_project",
         "compile_check",
         "create_project",
+        "create_singlebit_color_mapping",
         "get_project_status",
+        "hmi_create_text",
+        "hmi_diagnose_sivarc_api",
+        "hmi_inspect_screen_item",
+        "hmi_inspect_unified_event_api",
         "hmi_read",
+        "hmi_set_text_style",
         "hmi_write",
         "library_read",
         "library_write",
@@ -53,6 +62,8 @@ public class WriteToolMcpAnnotationProtocolTests
         ("close_project", false, true, null, false),
         ("plc_write", false, true, null, false),
         ("hmi_write", false, true, null, false),
+        ("create_singlebit_color_mapping", false, true, null, false),
+        ("hmi_set_text_style", false, true, null, false),
         ("vci_write", false, true, null, false),
         ("library_write", false, true, null, false),
     };
@@ -65,7 +76,7 @@ public class WriteToolMcpAnnotationProtocolTests
         var byName = tools.ToDictionary(tool => tool.Name, StringComparer.Ordinal);
 
         Assert.Equal(FullToolNames, tools.Select(tool => tool.Name));
-        Assert.Equal(21, tools.Length);
+        Assert.Equal(27, tools.Length);
         Assert.All(
             tools,
             tool => Assert.Equal(
@@ -108,7 +119,7 @@ public class WriteToolMcpAnnotationProtocolTests
         var toolNames = tools.Select(tool => tool.Name).ToArray();
 
         Assert.Equal(ReadOnlyToolNames, toolNames);
-        Assert.Equal(9, tools.Length);
+        Assert.Equal(12, tools.Length);
 
         foreach (var writeToolName in FullToolNames.Except(ReadOnlyToolNames, StringComparer.Ordinal))
         {
