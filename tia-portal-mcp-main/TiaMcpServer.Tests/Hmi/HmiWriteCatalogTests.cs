@@ -249,8 +249,11 @@ public class HmiWriteCatalogTests
             object value = property.PropertyType == typeof(string) ? "Extra"
                 : property.PropertyType == typeof(List<HmiText>) ? new List<HmiText> { new("en-US", "text") }
                 : property.PropertyType == typeof(JsonElement?) ? JsonSerializer.SerializeToElement(50)
+                : property.PropertyType.IsGenericType && property.PropertyType.GetGenericTypeDefinition() == typeof(List<>)
+                    ? Activator.CreateInstance(property.PropertyType)!
                 : property.PropertyType.IsValueType ? Activator.CreateInstance(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType)!
-                : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(property.PropertyType);
+                : Activator.CreateInstance(property.PropertyType)
+                    ?? System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(property.PropertyType);
             property.SetValue(op, value);
             Assert.False(HmiWriteCatalog.ValidateWrite([op]).IsValid, operation + "." + property.Name);
         }
