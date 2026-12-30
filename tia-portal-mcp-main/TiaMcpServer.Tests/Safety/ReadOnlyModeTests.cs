@@ -614,7 +614,8 @@ public class ReadOnlyModeTests
             {
                 "archive_project", "bind_project", "browse_project_tree", "close_project",
                 "compile_check", "create_project", "create_singlebit_color_mapping", "get_project_status",
-                "hmi_create_text", "hmi_read", "hmi_set_text_style", "hmi_write",
+                "hmi_create_text", "hmi_diagnose_sivarc_api", "hmi_inspect_screen_item",
+                "hmi_inspect_unified_event_api", "hmi_read", "hmi_set_text_style", "hmi_write",
                 "library_read", "library_write", "network_read", "network_write", "open_project", "plc_read", "plc_write", "read_cross_references",
                 "save_project", "save_project_as", "vci_read", "vci_write"
             },
