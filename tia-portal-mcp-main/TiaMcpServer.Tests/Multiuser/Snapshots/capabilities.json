@@ -33,6 +33,10 @@
       "applicability": "projectContent"
     },
     {
+      "operation": "hmi_diagnose_sivarc_api",
+      "applicability": "projectContent"
+    },
+    {
       "operation": "get_block_content",
       "applicability": "projectContent"
     },
@@ -126,6 +130,10 @@
     },
     {
       "operation": "hmi_create_screen_item",
+      "applicability": "projectContent"
+    },
+    {
+      "operation": "hmi_update_screen_item",
       "applicability": "projectContent"
     },
     {
@@ -275,6 +283,10 @@
       "applicability": "projectContent"
     },
     {
+      "operation": "hmi_diagnose_sivarc_api",
+      "applicability": "projectContent"
+    },
+    {
       "operation": "get_block_content",
       "applicability": "projectContent"
     },
@@ -368,6 +380,10 @@
     },
     {
       "operation": "hmi_create_screen_item",
+      "applicability": "projectContent"
+    },
+    {
+      "operation": "hmi_update_screen_item",
       "applicability": "projectContent"
     },
     {
@@ -517,6 +533,10 @@
       "applicability": "notYetDelivered"
     },
     {
+      "operation": "hmi_diagnose_sivarc_api",
+      "applicability": "notYetDelivered"
+    },
+    {
       "operation": "get_block_content",
       "applicability": "notYetDelivered"
     },
@@ -610,6 +630,10 @@
     },
     {
       "operation": "hmi_create_screen_item",
+      "applicability": "notYetDelivered"
+    },
+    {
+      "operation": "hmi_update_screen_item",
       "applicability": "notYetDelivered"
     },
     {
