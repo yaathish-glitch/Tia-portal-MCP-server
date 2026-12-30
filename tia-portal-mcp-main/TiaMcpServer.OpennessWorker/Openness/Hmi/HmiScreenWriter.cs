@@ -1505,9 +1505,24 @@ public static class HmiScreenWriter
             throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
                 $"TIA Portal returned {entryList.Count} SingleBit mapping entries; exactly two are required.");
 
+        // Creating native mapping rows can cause some TIA Portal V21 builds to
+        // reinitialize the mapping table's condition selector. Re-apply Singlebit
+        // after the rows exist, then verify it again after configuring both rows.
+        conditionProperty.SetValue(mappingTable, singleBitConditionType);
+        if (!Equals(conditionProperty.GetValue(mappingTable), singleBitConditionType))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                "TIA Portal did not retain MappingTable.ConditionType=Singlebit after creating the mapping rows.");
+
         var mask = 1UL << bitNumber;
         ConfigureNewSingleBitColorEntry(entryList[0], 0UL, mask, colorWhenOff, "OFF");
         ConfigureNewSingleBitColorEntry(entryList[1], mask, mask, colorWhenOn, "ON");
+
+        // Final read-back is important: a successful entry write alone does not prove
+        // that Unified retained the selected Singlebit mapping mode for BackColor.
+        var finalConditionType = conditionProperty.GetValue(mappingTable)?.ToString();
+        if (!string.Equals(finalConditionType, conditionName, StringComparison.OrdinalIgnoreCase))
+            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                $"TIA Portal changed MappingTable.ConditionType after configuring the rows (read-back: '{finalConditionType ?? "null"}').");
     }
 
     private static void ConfigureNewSingleBitColorEntry(object entry, ulong condition, ulong expectedRelevant,
