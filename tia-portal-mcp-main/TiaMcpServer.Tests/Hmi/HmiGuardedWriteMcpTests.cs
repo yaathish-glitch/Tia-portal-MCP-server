@@ -33,6 +33,9 @@ public class HmiGuardedWriteMcpTests
         new { operationId = "deleteAlarm", operation = "delete_alarm", alarmName = "RenamedAlarm", alarmKind = "discrete" },
         new { operationId = "deleteTag", operation = "delete_tag", tagName = "RenamedTag" },
         new { operationId = "deleteTable", operation = "delete_tag_table", tableName = "RenamedTable" },
+        new { operationId = "screen", operation = "create_screen", screenName = "Main" },
+        new { operationId = "button", operation = "create_screen_item", screenName = "Main", itemName = "Start", itemType = "button", left = 10, top = 10, width = 100, height = 40, text = "Start" },
+        new { operationId = "updateButton", operation = "update_screen_item", screenName = "Main", itemName = "Start", text = "Run" },
     ];
 
     [Theory]
