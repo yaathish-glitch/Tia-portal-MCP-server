@@ -1637,29 +1637,66 @@ public static class HmiScreenWriter
 
     private static void SetButtonColorMappingValue(object entry, Color color)
     {
-        // For a TagDynamization on HmiButton.BackColor, the mapping row's Value
-        // is the dynamically assigned background color. AlternateBackColor is a
-        // different button property and must not be used for this request.
-        var property = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite != true || property.PropertyType != typeof(Color))
-            throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
-                "The installed Openness API does not expose a writable System.Drawing.Color mapping Value for HmiButton.BackColor.");
-        // Siemens' V21 Openness example writes the mapping entry's Value directly.
-        // Use the engineering attribute API as well, so the change is committed to the
-        // engineering object model rather than relying only on a reflected CLR setter.
+        // Siemens V21 documents MappingTableEntrySingleBit.Value as a writable
+        // System.Drawing.Color. Prefer the engineering attribute contract because
+        // some Openness proxy/runtime types do not expose the setter as a public CLR
+        // property even though the engineering attribute remains writable.
+        Exception? engineeringFailure = null;
         if (entry is IEngineeringObject engineeringEntry)
         {
-            engineeringEntry.SetAttribute("Value", color);
-            var engineeringValue = engineeringEntry.GetAttribute("Value");
-            if (engineeringValue is Color storedColor && storedColor.ToArgb() == color.ToArgb())
-                return;
+            try
+            {
+                engineeringEntry.SetAttribute("Value", color);
+                var engineeringValue = engineeringEntry.GetAttribute("Value");
+                if (engineeringValue is Color storedColor
+                    && storedColor.ToArgb() == color.ToArgb())
+                    return;
+
+                engineeringFailure = new InvalidOperationException(
+                    $"Engineering attribute read-back was '{engineeringValue ?? "null"}' " +
+                    $"({engineeringValue?.GetType().FullName ?? "null"}), not the requested System.Drawing.Color.");
+            }
+            catch (Exception exception)
+            {
+                engineeringFailure = exception;
+            }
         }
 
-        property.SetValue(entry, color);
-        var reflectedValue = property.GetValue(entry);
-        if (reflectedValue is not Color actual || actual.ToArgb() != color.ToArgb())
-            throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
-                $"TIA Portal did not retain the requested button background color in mapping Value. Requested ARGB: {color.ToArgb()}; read-back: {reflectedValue ?? "null"}.");
+        // Fallback for API builds where the typed CLR property is writable but the
+        // engineering attribute path is unavailable or does not retain the value.
+        var property = entry.GetType().GetProperty("Value", BindingFlags.Instance | BindingFlags.Public);
+        if (property?.CanWrite == true && property.PropertyType == typeof(Color))
+        {
+            try
+            {
+                property.SetValue(entry, color);
+                var reflectedValue = property.GetValue(entry);
+                if (reflectedValue is Color actual && actual.ToArgb() == color.ToArgb())
+                    return;
+
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"TIA Portal did not retain the requested button background color in mapping Value. " +
+                    $"Requested ARGB: {color.ToArgb()}; read-back: {reflectedValue ?? "null"}.");
+            }
+            catch (WorkerOperationException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                throw new WorkerOperationException(WorkerFailureCategories.EngineeringRejected,
+                    $"Writing the mapping Value CLR property failed: {exception.Message}");
+            }
+        }
+
+        var propertyType = property?.PropertyType.FullName ?? "not exposed";
+        var engineeringDetail = engineeringFailure is null
+            ? "The mapping entry does not implement IEngineeringObject."
+            : $"Engineering attribute write/read-back failed: {engineeringFailure.Message}";
+        throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
+            $"The installed Openness mapping-entry runtime type '{entry.GetType().FullName}' does not expose a writable " +
+            $"System.Drawing.Color CLR Value property (reported type: '{propertyType}'), and its engineering attribute " +
+            $"path did not confirm the requested color. {engineeringDetail}");
     }
 
     private static void BindTag(HmiSoftware software, HmiScreenItemBase item, string tagName, string propertyName)
