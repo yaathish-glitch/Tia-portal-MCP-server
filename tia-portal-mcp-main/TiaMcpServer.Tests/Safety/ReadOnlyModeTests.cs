@@ -597,7 +597,7 @@ public class ReadOnlyModeTests
     }
 
     [Fact]
-    public void FullSurface_HasExactlyTwentyOneDistinctTools()
+    public void FullSurface_HasExactlyTwentySevenDistinctTools()
     {
         var toolNames = typeof(ProjectWriteTools).Assembly
             .GetTypes()
