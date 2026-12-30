@@ -57,7 +57,7 @@ public class HmiWriteCatalogTests
     {
         var methods = HmiWriteCatalog.OperationNames.Select(HmiOperationCatalog.WorkerMethod).ToList();
         Assert.True(methods.ToHashSet(StringComparer.Ordinal).SetEquals(HmiWriteMethods.All));
-        Assert.Equal(11, methods.Count);
+        Assert.Equal(12, methods.Count);
     }
 
     private static HmiWriteOperationRequest Read(string fields) =>
@@ -219,7 +219,7 @@ public class HmiWriteCatalogTests
     [InlineData("update_alarm", "AlarmKind AlarmName", "NewName TriggerTag Condition ConditionValue AlarmClass Priority EventText InfoText BitNumber TriggerMode")]
     [InlineData("delete_alarm", "AlarmKind AlarmName", "")]
     [InlineData("create_screen", "ScreenName", "")]
-    [InlineData("create_screen_item", "ScreenName ItemName ItemType Left Top Width Height", "Text BackgroundColor TagName TagProperty ButtonAction ButtonEvents")]
+    [InlineData("create_screen_item", "ScreenName ItemName ItemType Left Top Width Height", "Text BackgroundColor BorderColor FontName FontSize Italic Strikethrough Underline FontWeight ForegroundColor ButtonBackgroundDynamization TagName TagProperty ButtonAction ButtonEvents IoFieldProperties")]
     public void OperationFieldSets_RejectEveryForeignField(string operation, string required, string optional)
     {
         var allowed = (required + " " + optional).Split(' ');
@@ -249,7 +249,7 @@ public class HmiWriteCatalogTests
             object value = property.PropertyType == typeof(string) ? "Extra"
                 : property.PropertyType == typeof(List<HmiText>) ? new List<HmiText> { new("en-US", "text") }
                 : property.PropertyType == typeof(JsonElement?) ? JsonSerializer.SerializeToElement(50)
-                : property.PropertyType.IsValueType ? Activator.CreateInstance(property.PropertyType)!
+                : property.PropertyType.IsValueType ? Activator.CreateInstance(Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType)!
                 : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(property.PropertyType);
             property.SetValue(op, value);
             Assert.False(HmiWriteCatalog.ValidateWrite([op]).IsValid, operation + "." + property.Name);
@@ -285,7 +285,7 @@ public class HmiWriteCatalogTests
     {
         var handlers = new List<HmiButtonEventInfo>
         {
-            new HmiButtonEventInfo { Event = "Press", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 0 },
+            new HmiButtonEventInfo { Event = "Down", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 0 },
             new HmiButtonEventInfo { Event = "Release", Function = "InvertBitInTag", TagName = "StatusWord", BitNumber = 3 },
             new HmiButtonEventInfo { Event = "Tapped", Script = "return true;", OverwriteExistingScript = true },
             new HmiButtonEventInfo { Event = "Press", Script = "Tags(\"TRIAL_2\").Write(1);" },
@@ -304,7 +304,7 @@ public class HmiWriteCatalogTests
         };
         Assert.True(HmiWriteCatalog.ValidateWrite([update]).IsValid);
         var workerEvents = HmiWriteCatalog.ToWorkerRequest(update).ButtonEvents!;
-        Assert.Equal("Press", workerEvents[0].Event);
+        Assert.Equal("Down", workerEvents[0].Event);
         Assert.Equal("InvertBitInTag", workerEvents[0].Function);
         Assert.Equal("StatusWord", workerEvents[0].TagName);
         Assert.Equal(0, workerEvents[0].BitNumber);
@@ -474,7 +474,7 @@ public class HmiWriteCatalogTests
         Assert.Same(decoded.HmiWriteOutcome, (result with { Error = "identity changed" }).HmiWriteOutcome);
         Assert.Null(result.HmiWriteOutcome.CleanupMessage);
     }    [Theory]
-    [InlineData(TiaMcpServer.Contracts.Safety.McpAccessMode.ReadOnly, 11)]
+    [InlineData(TiaMcpServer.Contracts.Safety.McpAccessMode.ReadOnly, 12)]
     [InlineData(TiaMcpServer.Contracts.Safety.McpAccessMode.ReadWrite, 0)]
     [InlineData(TiaMcpServer.Contracts.Safety.McpAccessMode.Full, 0)]
     public void AccessMode_UsesSharedPolicy(TiaMcpServer.Contracts.Safety.McpAccessMode mode, int denied)
