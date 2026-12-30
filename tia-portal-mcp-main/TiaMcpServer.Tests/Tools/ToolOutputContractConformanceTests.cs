@@ -441,7 +441,7 @@ public sealed class ToolOutputContractConformanceTests
         if (probe.Tool is "network_write" or "vci_write")
             Assert.Equal("3.0", result.StructuredContent!.Value.GetProperty("contractVersion").GetString());
         if (probe.Tool == "hmi_write")
-            Assert.Equal(TiaMcpServer.Contracts.Hmi.HmiWriteContractVersion.Current,
+            Assert.Equal(TiaMcpServer.Hmi.HmiWriteContractVersion.Current,
                 result.StructuredContent!.Value.GetProperty("contractVersion").GetString());
         if (probe.Tool == "library_write")
             Assert.Equal("2.1", result.StructuredContent!.Value.GetProperty("contractVersion").GetString());
