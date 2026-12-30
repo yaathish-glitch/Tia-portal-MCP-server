@@ -47,7 +47,6 @@ public sealed class HmiCreateButtonSingleBitDynamizationTool
                 ColorWhenBitOn = colorWhenBitOn
             },
             InitializeButtonSingleBitMapping = true
-            }
         };
 
         return execution.RunAsync(new HmiWriteDomain(workerClient),
