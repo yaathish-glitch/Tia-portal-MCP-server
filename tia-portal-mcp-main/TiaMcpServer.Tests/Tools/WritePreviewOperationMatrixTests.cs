@@ -68,7 +68,7 @@ public sealed class WritePreviewOperationMatrixTests
         var items = HmiGuardedWriteMcpTests.AllNineOperations();
         var names = OperationNames(items);
         AssertCatalog(HmiWriteCatalog.OperationNames, names);
-        return AssertBatchFormsAsync("hmi_write", "hmi-write-roundtrip", "3.0", McpAccessMode.ReadWrite,
+        return AssertBatchFormsAsync("hmi_write", "hmi-write-roundtrip", HmiWriteContractVersion.Current, McpAccessMode.ReadWrite,
             names, names.Select(operation => "hmi_" + operation).ToArray(), (_, _) => BatchArguments(items));
     }
 
