@@ -414,8 +414,11 @@ public sealed class ToolOutputContractConformanceTests
                     Assert.Equal(2, document.GetProperty("result").GetProperty("value").GetProperty("portals").GetArrayLength());
             }
         }
-        if (probe.Tool is "network_write" or "hmi_write" or "vci_write")
+        if (probe.Tool is "network_write" or "vci_write")
             Assert.Equal("3.0", result.StructuredContent!.Value.GetProperty("contractVersion").GetString());
+        if (probe.Tool == "hmi_write")
+            Assert.Equal(TiaMcpServer.Contracts.Hmi.HmiWriteContractVersion.Current,
+                result.StructuredContent!.Value.GetProperty("contractVersion").GetString());
         if (probe.Tool == "library_write")
             Assert.Equal("2.1", result.StructuredContent!.Value.GetProperty("contractVersion").GetString());
         if (probe.Name == "library_write/previewed")
