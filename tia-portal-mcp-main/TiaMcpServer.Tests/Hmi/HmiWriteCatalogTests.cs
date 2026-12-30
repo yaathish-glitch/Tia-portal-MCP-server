@@ -377,7 +377,7 @@ public class HmiWriteCatalogTests
         var create = new HmiWriteOperationRequest
         {
             OperationId = "create", Operation = "create_screen_item", ScreenName = "SHAPES1",
-            ItemName = "BUTTON_SET_TRIAL_2", ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40,
+            ItemName = "BUTTON_SET_TRIAL_2", ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Set value",
             ButtonEvents = [new HmiButtonEventInfo
             {
                 Event = "Press", Function = "SetTagValue", TagName = "TRIAL_2", Value = value
@@ -405,7 +405,7 @@ public class HmiWriteCatalogTests
         HmiWriteOperationRequest Create(JsonElement? value) => new()
         {
             OperationId = "create", Operation = "create_screen_item", ScreenName = "SHAPES1",
-            ItemName = "BUTTON_SET_TRIAL_2", ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40,
+            ItemName = "BUTTON_SET_TRIAL_2", ItemType = "button", Left = 10, Top = 10, Width = 100, Height = 40, Text = "Set value",
             ButtonEvents = [new HmiButtonEventInfo
             {
                 Event = "Press", Function = "SetTagValue", TagName = "TRIAL_2", Value = value
