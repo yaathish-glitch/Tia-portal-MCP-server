@@ -268,7 +268,7 @@ public static class HmiScreenWriter
                     throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                         "'buttonBackgroundDynamization' is supported only for HMI buttons.");
                 Set(outcome, "Button background-color single-bit tag dynamization",
-                    () => BindButtonBackgroundDynamization(software, item!, write.ButtonBackgroundDynamization));
+                    () => BindButtonBackgroundDynamization(software, item!, write.ButtonBackgroundDynamization, write.InitializeButtonSingleBitMapping));
             }
             if (write.IoFieldProperties is not null)
                 ApplyIoFieldProperties(outcome, software, item!, write.IoFieldProperties);
@@ -381,7 +381,7 @@ public static class HmiScreenWriter
                 throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
                     "'buttonBackgroundDynamization' is supported only for HMI buttons.");
             Set(outcome, "Button background-color single-bit tag dynamization",
-                () => BindButtonBackgroundDynamization(software, item, write.ButtonBackgroundDynamization));
+                () => BindButtonBackgroundDynamization(software, item, write.ButtonBackgroundDynamization, write.InitializeButtonSingleBitMapping));
         }
         if (write.IoFieldProperties is not null)
             ApplyIoFieldProperties(outcome, software, item, write.IoFieldProperties);
@@ -1261,7 +1261,7 @@ public static class HmiScreenWriter
     /// This button-only path intentionally does not call or modify the I/O-field property writer.
     /// </summary>
     private static void BindButtonBackgroundDynamization(HmiSoftware software, HmiScreenItemBase item,
-        HmiButtonBackgroundDynamizationInfo request)
+        HmiButtonBackgroundDynamizationInfo request, bool initializeSingleBitMapping)
     {
         if (!IsItem(item, "HmiButton"))
             throw new WorkerOperationException(WorkerFailureCategories.TargetKindUnsupported,
@@ -1279,7 +1279,7 @@ public static class HmiScreenWriter
         var colorOff = ColorTranslator.FromHtml(request.ColorWhenBitOff);
         var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
 
-        if (request.InitializeButtonSingleBitMapping)
+        if (initializeSingleBitMapping)
         {
             var dynamizations = item.GetType()
                 .GetProperty("Dynamizations", BindingFlags.Instance | BindingFlags.Public)?.GetValue(item)
