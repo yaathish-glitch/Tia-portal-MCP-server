@@ -154,7 +154,7 @@ public class McpToolSchemaTests
     /// ProjectWriteTools lives in - which, for TiaMcpServer.Tests, is the test assembly
     /// itself, since the host's tool source files are compiled directly into it (see
     /// TiaMcpServer.Tests.csproj's Compile Include entries). Counts every method on those types
-    /// carrying [McpServerTool] and asserts the exact approved surface: 25 tools total, and the
+    /// carrying [McpServerTool] and asserts the exact approved surface: 27 tools total, and the
     /// internal lifecycle probe (probe_project_status_for_lifecycle, never [McpServerTool]-decorated)
     /// absent.
     /// </summary>
@@ -190,7 +190,7 @@ public class McpToolSchemaTests
             "network_write",
             "plc_read",
             "plc_write",
-            "hmi_write", "hmi_create_text",
+            "hmi_write", "hmi_create_text", "create_singlebit_color_mapping", "hmi_set_text_style",
             "hmi_diagnose_sivarc_api", "hmi_inspect_unified_event_api", "hmi_inspect_screen_item",
             "read_cross_references", "vci_read", "vci_write", "library_read", "library_write"
         };
@@ -222,7 +222,7 @@ public class McpToolSchemaTests
             .ToArray();
 
         Assert.Equal(
-            new[] { "bind_project", "browse_project_tree", "get_project_status", "hmi_read", "hmi_diagnose_sivarc_api", "hmi_inspect_unified_event_api", "hmi_inspect_screen_item", "library_read", "network_read", "plc_read", "read_cross_references", "vci_read" },
+            new[] { "bind_project", "browse_project_tree", "get_project_status", "hmi_diagnose_sivarc_api", "hmi_inspect_screen_item", "hmi_inspect_unified_event_api", "hmi_read", "library_read", "network_read", "plc_read", "read_cross_references", "vci_read" },
             toolNames);
         Assert.DoesNotContain("probe_network_object_attributes", toolNames);
     }
