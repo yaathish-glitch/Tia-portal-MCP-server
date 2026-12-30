@@ -1278,7 +1278,7 @@ public static class HmiScreenWriter
         var colorOff = ColorTranslator.FromHtml(request.ColorWhenBitOff);
         var colorOn = ColorTranslator.FromHtml(request.ColorWhenBitOn);
 
-        if (request.InitializeMapping)
+        if (request.InitializeButtonSingleBitMapping)
         {
             // This dedicated path is create-only. Do not reuse or overwrite an existing
             // BackColor dynamization; the legacy hmi_write path remains unchanged.

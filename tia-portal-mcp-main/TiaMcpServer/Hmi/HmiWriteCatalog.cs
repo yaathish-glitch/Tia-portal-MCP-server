@@ -343,6 +343,7 @@ public static class HmiWriteCatalog
             FontWeight = r.FontWeight,
             ForegroundColor = r.ForegroundColor,
             ButtonBackgroundDynamization = r.ButtonBackgroundDynamization,
+            InitializeButtonSingleBitMapping = r.InitializeButtonSingleBitMapping,
             TagProperty = r.TagProperty,
             TagName = r.TagName,
             ButtonAction = r.ButtonAction,

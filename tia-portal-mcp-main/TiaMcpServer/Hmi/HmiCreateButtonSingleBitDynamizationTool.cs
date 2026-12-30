@@ -44,8 +44,9 @@ public sealed class HmiCreateButtonSingleBitDynamizationTool
                 TagName = tagName,
                 BitNumber = bitNumber,
                 ColorWhenBitOff = colorWhenBitOff,
-                ColorWhenBitOn = colorWhenBitOn,
-                InitializeMapping = true
+                ColorWhenBitOn = colorWhenBitOn
+            },
+            InitializeButtonSingleBitMapping = true
             }
         };
 
