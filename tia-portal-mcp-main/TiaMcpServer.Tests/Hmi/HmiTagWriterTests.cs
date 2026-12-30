@@ -20,7 +20,7 @@ public class HmiTagWriterTests
         var result = HmiTagWriter.Create(software, request);
         Assert.Equal(new[] { "Create", "Connection", "PlcTag", "AcquisitionCycle", "Comment", "DisplayName" }, result.AppliedProperties);
         Assert.Equal(new[] { "Connection", "PlcTag", "AcquisitionCycle" }, software.Tags.Find("T")!.Writes);
-        Assert.Equal("Comment", software.Tags.Find("T")!.Comment.Items.Single().Text);
+        Assert.Equal("<body><p>Comment</p></body>", software.Tags.Find("T")!.Comment.Items.Single().Text);
         Assert.Equal("Display", software.Tags.Find("T")!.DisplayName.Items.Single().Text);
     }
     [Fact] public void CreateTag_InternalSetsDataType()
@@ -166,7 +166,7 @@ public class HmiTagWriterTests
         var execution = scope.Complete(new() { FailureCategory = error.FailureCategory }).HmiWriteExecution!;
 
         Assert.Equal(WorkerFailureCategories.TargetNotFound, error.FailureCategory);
-        Assert.Equal("Comment", error.HmiWriteOutcome!.FailedProperty);
+        Assert.Equal("<body><p>Comment</p></body>", error.HmiWriteOutcome!.FailedProperty);
         Assert.Empty(error.HmiWriteOutcome.AppliedProperties);
         Assert.Equal(firstCultureExists ? "Landed" : "", tag.Comment.Items.Single().Text);
         Assert.Equal(firstCultureExists ? HmiWriteExecutionInfo.Possible : HmiWriteExecutionInfo.None, execution.MutationState);
@@ -236,13 +236,13 @@ public class HmiTagWriterTests
         Assert.Equal("Text culture 'de-DE' was not found.", error.Message);
         Assert.Equal("T", error.HmiWriteOutcome!.ObjectName);
         Assert.Equal(update ? new[] { "Connection" } : new[] { "Create", "Connection" }, error.HmiWriteOutcome.AppliedProperties);
-        Assert.Equal("Comment", error.HmiWriteOutcome.FailedProperty);
+        Assert.Equal("<body><p>Comment</p></body>", error.HmiWriteOutcome.FailedProperty);
         Assert.Equal(update ? null : "deleted", error.HmiWriteOutcome.Cleanup);
         if (update)
         {
             Assert.Same(tag, software.Tags.Find("T"));
             Assert.Equal("Link", tag!.Connection);
-            Assert.Equal("Applied", tag.Comment.Items.Single().Text);
+            Assert.Equal("<body><p>Applied</p></body>", tag.Comment.Items.Single().Text);
         }
         else Assert.Empty(software.Tags.Items);
     }
